@@ -4,7 +4,8 @@ import SwiftUI
 
 let accent = Color(red: 0.91, green: 0.45, blue: 0.23)   // #E8743B (안드로이드판과 같은 주황)
 
-/// 첫 화면: LUT 를 입힌 실시간 카메라
+/// 첫 화면: LUT 를 입힌 실시간 카메라.
+/// 위에서부터: 모서리 버튼 둘 → 둥근 미리보기 → 서랍(프레임 · 손잡이 · 강도) → 노출 눈금자 → 셔터 줄
 struct CameraView: View {
     @EnvironmentObject var app: AppModel
     @StateObject private var cam = CameraController()
@@ -16,14 +17,14 @@ struct CameraView: View {
     init(lock: CameraLockMode? = nil) { self.lock = lock }
     @State private var editor: EditorItem?
     @State private var pick: PhotosPickerItem?
-    @State private var showExposure = false
     @State private var pinching = false
     @State private var focusPoint: CGPoint?
     @State private var loadingPick = false
-    @State private var showLook = false
-    @State private var lookTab: LookTab = .look
+    /// 서랍(필터 · 효과 · 보정)을 열어 뒀는지. 다음에 켜도 그대로
+    @AppStorage("camera.drawerOpen") private var drawerOpen = false
+    @State private var drawerTab: DrawerTab = .filter
 
-    private enum LookTab { case look, adjust }
+    private enum DrawerTab: String, CaseIterable { case filter = "필터", effect = "효과", adjust = "보정" }
 
     var body: some View {
         ZStack {
@@ -68,8 +69,8 @@ struct CameraView: View {
         VStack(spacing: 0) {
             topBar
             preview
-            if showLook { lookPanel }
-            lutStrip
+            drawer
+            exposureRow
             bottomBar
         }
         .background(Color.black.ignoresSafeArea())
@@ -84,38 +85,28 @@ struct CameraView: View {
             if cam.mode == .photo {
                 Button { cam.flash = cam.flash == .off ? .on : (cam.flash == .on ? .auto : .off) } label: {
                     Image(systemName: cam.flash == .off ? "bolt.slash" : (cam.flash == .on ? "bolt.fill" : "bolt.badge.automatic"))
-                        .frame(width: 32, height: 32)
+                        .foregroundStyle(cam.flash == .off ? Color.white : accent)
+                        .frame(width: 40, height: 40, alignment: .leading)
                 }
-            }
-            Menu {
-                ForEach(Frame.allCases, id: \.self) { f in
-                    Button { app.settings.frame = f } label: {
-                        if app.settings.frame == f { Label(f.label, systemImage: "checkmark") } else { Text(f.label) }
-                    }
-                }
-                Divider()
-                Button(app.settings.frameFlip ? "세로 프레임으로" : "가로 프레임으로") { app.settings.frameFlip.toggle() }
-            } label: {
-                Text("프레임 \(app.settings.frame.label)").font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 6).background(Capsule().fill(Color.white.opacity(0.12)))
+                .accessibilityLabel("플래시")
             }
             Spacer()
             if lock == nil {
-                Picker("", selection: Binding(get: { cam.mode }, set: { cam.setMode($0) })) {
-                    Text("사진").tag(CameraController.Mode.photo)
-                    Text("영상").tag(CameraController.Mode.video)
+                // 켜진 쪽이 밝게
+                ForEach([CameraController.Mode.photo, .video], id: \.self) { m in
+                    Button(m == .photo ? "사진" : "영상") { cam.setMode(m) }
+                        .foregroundStyle(cam.mode == m ? Color.white : Color.white.opacity(0.4))
+                        .frame(height: 40)
                 }
-                .pickerStyle(.segmented).frame(width: 120).disabled(cam.isRecording)
+                .disabled(cam.isRecording)
             } else {
                 Label("잠금화면", systemImage: "lock.fill").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
             }
-            Button { showExposure.toggle() } label: {
-                Image(systemName: "plusminus.circle").frame(width: 32, height: 32)
-                    .foregroundStyle(cam.exposureBias == 0 ? Color.white : accent)
-            }
         }
+        .font(.system(size: 16, weight: .semibold))
         .foregroundStyle(.white)
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, 20)
+        .frame(height: 40)
     }
 
     // MARK: 미리보기
@@ -143,18 +134,14 @@ struct CameraView: View {
                     .onEnded { _ in pinching = false }
             )
             .simultaneousGesture(SpatialTapGesture().onEnded { e in focus(e.location, in: geo.size) })
-            .overlay(alignment: .bottom) { lensRow.padding(.bottom, 10) }
-            .overlay(alignment: .trailing) {
-                if showExposure {
-                    ExposureSlider(value: Binding(get: { cam.exposureBias }, set: { cam.setExposureBias($0) }), range: cam.exposureRange)
-                        .frame(width: 44, height: min(260, geo.size.height * 0.6)).padding(.trailing, 8)
+            .overlay(alignment: .top) {
+                if cam.mode == .video {
+                    Text(String(format: cam.isRecording ? "● %02d:%02d" : "%02d:%02d", cam.recordSeconds / 60, cam.recordSeconds % 60))
+                        .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(cam.isRecording ? .red : .white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
+                        .padding(.top, 12)
                 }
-            }
-            .overlay(alignment: .topLeading) {
-                Text(cam.mode == .video && cam.isRecording ? String(format: "● %02d:%02d", cam.recordSeconds / 60, cam.recordSeconds % 60) : app.settings.label)
-                    .font(.caption.monospacedDigit()).foregroundStyle(cam.isRecording ? .red : .white)
-                    .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Color.black.opacity(0.45)))
-                    .padding(10)
             }
         }
     }
@@ -165,39 +152,91 @@ struct CameraView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if focusPoint == p { focusPoint = nil } }
     }
 
-    private var lensRow: some View {
-        HStack(spacing: 8) {
-            if !cam.lenses.isEmpty {
-                ForEach(cam.lenses, id: \.self) { b in
-                    let on = abs(b.display - cam.zoomDisplay) < 0.05
-                    Button { cam.selectLens(b) } label: {
-                        Text(on ? "\(Lenses.label(b.display))×" : Lenses.label(b.display))
-                            .font(.system(size: 13, weight: .bold)).frame(width: 38, height: 38)
-                            .foregroundStyle(on ? accent : .white)
-                            .background(Circle().fill(Color.black.opacity(0.5)))
-                    }
-                }
-            }
-            if !cam.lenses.contains(where: { abs($0.display - cam.zoomDisplay) < 0.05 }) {
-                Text(String(format: "%.1f×", cam.zoomDisplay)).font(.system(size: 13, weight: .bold)).foregroundStyle(accent)
-                    .padding(.horizontal, 10).frame(height: 38).background(Capsule().fill(Color.black.opacity(0.5)))
-            }
+    // MARK: 서랍
+
+    /// 닫혀 있으면 한 줄(프레임 · 손잡이 · 강도), 열면 필터 · 효과 · 보정.
+    /// 편집 화면과 같은 값을 만지니 미리보기에 바로 보이고 그대로 찍힘
+    private var drawer: some View {
+        VStack(spacing: 0) {
+            drawerBar
+            if drawerOpen { drawerContent }
         }
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.11)))
+        .padding(.horizontal, 8).padding(.top, 8)
     }
 
-    // MARK: LUT 줄
+    private func openDrawer(_ tab: DrawerTab) {
+        if drawerOpen && drawerTab == tab { drawerOpen = false } else { drawerTab = tab; drawerOpen = true }
+    }
 
-    private var lutStrip: some View {
+    private var drawerBar: some View {
         HStack(spacing: 0) {
-            Button { showLook.toggle() } label: {
-                Label("조절", systemImage: "camera.filters").symbolRenderingMode(.monochrome)
-                    .font(.footnote.weight(.semibold)).lineLimit(1)
-                    .foregroundStyle(showLook ? accent : .white)
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.white.opacity(0.12)))
-                    .overlay(Capsule().stroke(showLook ? accent : .clear, lineWidth: 1.5))
+            Menu {
+                ForEach(Frame.allCases, id: \.self) { f in
+                    Button { app.settings.frame = f } label: {
+                        if app.settings.frame == f { Label(f.label, systemImage: "checkmark") } else { Text(f.label) }
+                    }
+                }
+                Divider()
+                Button(app.settings.frameFlip ? "세로 프레임으로" : "가로 프레임으로") { app.settings.frameFlip.toggle() }
+            } label: {
+                Text(app.settings.frame.short).font(.system(size: 13, weight: .bold).monospacedDigit())
+                    .padding(.horizontal, 6).frame(minWidth: 38, minHeight: 26)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white, lineWidth: 1.5))
+                    .frame(width: 84, height: 56, alignment: .leading)
             }
-            .padding(.leading, 12)
+            .accessibilityLabel("프레임 \(app.settings.frame.label)")
+            Button { drawerOpen.toggle() } label: {
+                Capsule().fill(Color.white.opacity(0.45)).frame(width: 44, height: 5)
+                    .frame(maxWidth: .infinity).frame(height: 56).contentShape(Rectangle())
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 10).onEnded { g in
+                if g.translation.height < -10 { drawerOpen = true } else if g.translation.height > 10 { drawerOpen = false }
+            })
+            .accessibilityLabel(drawerOpen ? "조절 닫기" : "조절 열기")
+            Button { openDrawer(.filter) } label: {
+                VStack(spacing: 1) {
+                    Text("강도").foregroundStyle(.white.opacity(0.6))
+                    Text(pct(app.settings.intensity)).monospacedDigit()
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 84, height: 56, alignment: .trailing)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+    }
+
+    private var drawerContent: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(DrawerTab.allCases, id: \.self) { t in Chip(title: t.rawValue, on: drawerTab == t) { drawerTab = t } }
+                Spacer()
+                if drawerTab == .adjust {
+                    Button { app.settings.adjust = MakerParams() } label: {
+                        Label("초기화", systemImage: "arrow.counterclockwise").font(.footnote)
+                    }
+                    .disabled(app.settings.adjust.isNeutral)
+                } else {
+                    Text("이름을 누르면 기본값").font(.caption).foregroundStyle(.gray)
+                }
+            }
+            .padding(.horizontal, 14)
+            Group {
+                switch drawerTab {
+                case .filter: filterTab
+                case .effect: effectTab
+                case .adjust: adjustTab
+                }
+            }
+            .frame(height: 146)   // 보정 탭에서 넷째 줄이 반쯤 보여 더 있다는 걸 알 수 있게
+        }
+        .foregroundStyle(.white)
+        .padding(.bottom, 12)
+    }
+
+    private var filterTab: some View {
+        VStack(spacing: 12) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -208,113 +247,168 @@ struct CameraView: View {
                             Chip(title: e.name, on: e.key == app.settings.lutKey) { app.select(e) }.id(e.key)
                         }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 .onAppear { if let k = app.settings.lutKey { proxy.scrollTo(k, anchor: .center) } }
             }
+            // 원본(LUT 없음)에는 섞을 게 없어서 강도가 듣지 않음
+            let noLut = app.entry(app.settings.lutKey)?.lut == nil
+            SliderRow(title: "강도", value: $app.settings.intensity, range: 0...1, def: 1, format: pct)
+                .disabled(noLut).opacity(noLut ? 0.4 : 1)
+                .padding(.horizontal, 14)
         }
     }
 
-    /// 찍기 전에 강도 · 그레인 · 비네팅 · 보정을 맞춤 (편집 화면과 같은 값이라 보이는 그대로 찍힘)
-    private var lookPanel: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Chip(title: "강도 · 효과", on: lookTab == .look) { lookTab = .look }
-                Chip(title: "보정", on: lookTab == .adjust) { lookTab = .adjust }
-                Spacer()
-                if lookTab == .adjust {
-                    Button { app.settings.adjust = MakerParams() } label: {
-                        Label("초기화", systemImage: "arrow.counterclockwise").font(.footnote)
-                    }
-                    .disabled(app.settings.adjust.isNeutral)
-                } else {
-                    Text("이름을 누르면 기본값").font(.caption).foregroundStyle(.gray)
-                }
+    private var effectTab: some View {
+        VStack(spacing: 18) {
+            SliderRow(title: "그레인", value: $app.settings.grain, range: 0...1, def: 0, format: pct)
+            SliderRow(title: "비네팅", value: $app.settings.vignette, range: 0...1, def: 0, format: pct)
+        }
+        .padding(.horizontal, 14)
+    }
+
+    private var adjustTab: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                SliderRow(title: "노출", value: $app.settings.adjust.exposure, range: -2...2, def: 0) { String(format: "%+.1f", $0) }
+                SliderRow(title: "대비", value: $app.settings.adjust.contrast, range: -1...1, def: 0, format: signedPct)
+                SliderRow(title: "하이라이트", value: $app.settings.adjust.highlights, range: -1...1, def: 0, format: signedPct)
+                SliderRow(title: "그림자", value: $app.settings.adjust.shadows, range: -1...1, def: 0, format: signedPct)
+                SliderRow(title: "채도", value: $app.settings.adjust.saturation, range: -1...1, def: 0, format: signedPct)
+                SliderRow(title: "색온도", value: $app.settings.adjust.temperature, range: -1...1, def: 0, format: signedPct)
+                SliderRow(title: "틴트", value: $app.settings.adjust.tint, range: -1...1, def: 0, format: signedPct)
+                SliderRow(title: "페이드", value: $app.settings.adjust.fade, range: 0...1, def: 0, format: pct)
             }
-            if lookTab == .look {
-                // 원본(LUT 없음)에는 섞을 게 없어서 강도가 듣지 않음
-                let noLut = app.entry(app.settings.lutKey)?.lut == nil
-                VStack(spacing: 18) {
-                    SliderRow(title: "강도", value: $app.settings.intensity, range: 0...1, def: 1, format: pct)
-                        .disabled(noLut).opacity(noLut ? 0.4 : 1)
-                    SliderRow(title: "그레인", value: $app.settings.grain, range: 0...1, def: 0, format: pct)
-                    SliderRow(title: "비네팅", value: $app.settings.vignette, range: 0...1, def: 0, format: pct)
+            .padding(.horizontal, 14).padding(.bottom, 8)
+        }
+    }
+
+    // MARK: 노출 줄
+
+    /// 왼쪽 노출 값(누르면 0) · 가운데 눈금자 · 오른쪽 지금 LUT (누르면 서랍의 필터)
+    private var exposureRow: some View {
+        HStack(spacing: 0) {
+            Button { cam.setExposureBias(0) } label: {
+                VStack(spacing: 1) {
+                    Text(String(format: "%+.1f", cam.exposureBias)).monospacedDigit()
+                    Text("EV")
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        SliderRow(title: "노출", value: $app.settings.adjust.exposure, range: -2...2, def: 0) { String(format: "%+.1f", $0) }
-                        SliderRow(title: "대비", value: $app.settings.adjust.contrast, range: -1...1, def: 0, format: signedPct)
-                        SliderRow(title: "하이라이트", value: $app.settings.adjust.highlights, range: -1...1, def: 0, format: signedPct)
-                        SliderRow(title: "그림자", value: $app.settings.adjust.shadows, range: -1...1, def: 0, format: signedPct)
-                        SliderRow(title: "채도", value: $app.settings.adjust.saturation, range: -1...1, def: 0, format: signedPct)
-                        SliderRow(title: "색온도", value: $app.settings.adjust.temperature, range: -1...1, def: 0, format: signedPct)
-                        SliderRow(title: "틴트", value: $app.settings.adjust.tint, range: -1...1, def: 0, format: signedPct)
-                        SliderRow(title: "페이드", value: $app.settings.adjust.fade, range: 0...1, def: 0, format: pct)
-                    }
-                    .padding(.bottom, 8)
-                }
+                .foregroundStyle(cam.exposureBias == 0 ? Color.white : accent)
+                .frame(width: 84, height: 56)
+            }
+            .accessibilityLabel("노출 보정 0 으로")
+            // 기기가 되는 범위 안에서 ±2
+            ExposureRuler(value: Binding(get: { cam.exposureBias }, set: { cam.setExposureBias($0) }),
+                          range: max(-2, cam.exposureRange.lowerBound)...min(2, cam.exposureRange.upperBound))
+                .frame(height: 40).padding(.horizontal, 26)
+            Button { openDrawer(.filter) } label: {
+                Text(app.settings.lutName).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                    .frame(width: 84, height: 56)
             }
         }
-        .padding(.horizontal, 14).padding(.top, 10)
-        .frame(height: 196)   // 보정 탭에서 넷째 줄이 반쯤 보여 더 있다는 걸 알 수 있게
+        .font(.system(size: 15, weight: .semibold))
         .foregroundStyle(.white)
-        .background(Color(white: 0.07))
+        .padding(.horizontal, 6).padding(.top, 6)
     }
 
     // MARK: 아래
 
     private var bottomBar: some View {
-        HStack {
-            Button {
-                if let lock { lock.openApp(); return }
-                if let img = cam.lastOriginal { cam.pause(); editor = EditorItem(source: .photo(img)) }
-            } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1))
-                    if let t = cam.lastThumb { Image(uiImage: t).resizable().scaledToFill() }
-                    if cam.processing > 0 { ProgressView().tint(.white) }
-                }
-                .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 8))
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                thumbButton
+                lensButton.frame(maxWidth: .infinity)
             }
-            Spacer()
-            if lock == nil {
-                // photoLibrary 를 주면 원본 사진 ID 가 같이 와서 '원본에 덮어쓰기' 가 됨
-                PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
-                    VStack(spacing: 2) {
-                        if loadingPick { ProgressView().tint(.white) } else { Image(systemName: "photo.on.rectangle").font(.title3) }
-                        Text("열기").font(.caption2)
-                    }.foregroundStyle(.white).frame(width: 52)
-                }
-                Spacer()
-            }
+            .frame(maxWidth: .infinity)
             ShutterButton(video: cam.mode == .video, recording: cam.isRecording) {
                 if cam.mode == .video { cam.toggleRecording() } else { cam.capturePhoto() }
             }
             .disabled(cam.authorized != true)
-            Spacer()
+            actionPill.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+    }
+
+    /// 방금 찍은 사진. 누르면 그 원본을 편집 화면에서
+    private var thumbButton: some View {
+        Button {
+            // 잠금화면에선 앱을 열어서 (잠금 해제 후) 편집
+            if let lock { lock.openApp(); return }
+            if let img = cam.lastOriginal { cam.pause(); editor = EditorItem(source: .photo(img)) }
+            else { cam.message = "먼저 찍거나 오른쪽 아래 앨범 버튼으로 사진·영상을 고르세요" }
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.1))
+                if let t = cam.lastThumb { Image(uiImage: t).resizable().scaledToFill() }
+                else { Image(systemName: "slider.horizontal.3").foregroundStyle(.white.opacity(0.5)) }
+                if cam.processing > 0 { ProgressView().tint(.white) }
+            }
+            .frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .accessibilityLabel("방금 찍은 사진 편집")
+    }
+
+    /// 지금 배율과 렌즈 점 (폰에 있는 렌즈만큼). 누르면 다음 렌즈로, 마지막이면 처음으로
+    private var lensButton: some View {
+        let current = cam.lenses.firstIndex { abs($0.display - cam.zoomDisplay) < 0.05 }
+        return Button {
+            if let next = cam.lenses.first(where: { $0.display > cam.zoomDisplay + 0.05 }) ?? cam.lenses.first { cam.selectLens(next) }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(spacing: 0) {
+                    Text(Lenses.label((cam.zoomDisplay * 10).rounded() / 10) + "×")
+                        .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                    Text("렌즈").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+                }
+                if cam.lenses.count > 1 {
+                    VStack(spacing: 4) {
+                        ForEach(Array(cam.lenses.indices), id: \.self) { i in
+                            Circle().fill(i == current ? accent : Color.white.opacity(0.35))
+                                .frame(width: i == current ? 7 : 4, height: i == current ? 7 : 4)
+                        }
+                    }
+                    .frame(width: 8)
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(height: 58)
+        }
+        .disabled(cam.lenses.isEmpty)
+        .accessibilityLabel("렌즈 바꾸기")
+    }
+
+    /// 앨범에서 열기 · 전면/후면 전환
+    private var actionPill: some View {
+        HStack(spacing: 0) {
+            if let lock {
+                Button { lock.openApp() } label: { Image(systemName: "arrow.up.forward.app").frame(width: 54, height: 56) }
+                    .accessibilityLabel("앱 열기")
+            } else {
+                // photoLibrary 를 주면 원본 사진 ID 가 같이 와서 '원본에 덮어쓰기' 가 됨
+                PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+                    Group {
+                        if loadingPick { ProgressView().tint(.white) } else { Image(systemName: "photo.on.rectangle") }
+                    }
+                    .frame(width: 54, height: 56)
+                }
+                .accessibilityLabel("앨범에서 열기")
+            }
             Button { cam.switchCamera() } label: {
-                VStack(spacing: 2) { Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title3); Text("전환").font(.caption2) }
-                    .foregroundStyle(.white).frame(width: 52)
+                Image(systemName: "arrow.triangle.2.circlepath").frame(width: 54, height: 56)
             }
             .disabled(cam.isRecording)
-            Spacer()
-            Button {
-                // 잠금화면에선 앱을 열어서 (잠금 해제 후) 편집
-                if let lock { lock.openApp(); return }
-                if let img = cam.lastOriginal { cam.pause(); editor = EditorItem(source: .photo(img)) }
-                else { cam.message = "먼저 찍거나 ‘열기’로 사진·영상을 고르세요" }
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: lock == nil ? "slider.horizontal.3" : "arrow.up.forward.app").font(.title3)
-                    Text(lock == nil ? "편집" : "앱 열기").font(.caption2)
-                }
-                .foregroundStyle(.white).frame(width: 52)
-            }
+            .accessibilityLabel("전면 · 후면 전환")
         }
-        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+        .font(.system(size: 20, weight: .medium))
+        .foregroundStyle(.white)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.14), lineWidth: 1))
     }
+}
+
+private extension Frame {
+    /// 서랍의 네모 안에 들어갈 짧은 이름
+    var short: String { self == .scope ? "2.39" : label }
 }
 
 // MARK: - 작은 부품들
@@ -343,41 +437,60 @@ struct ShutterButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().stroke(Color.white, lineWidth: 4).frame(width: 74, height: 74)
                 if video {
-                    RoundedRectangle(cornerRadius: recording ? 6 : 30).fill(Color.red)
-                        .frame(width: recording ? 30 : 60, height: recording ? 30 : 60)
+                    Circle().stroke(Color.white, lineWidth: 4).frame(width: 70, height: 70)
+                    RoundedRectangle(cornerRadius: recording ? 6 : 29).fill(Color.red)
+                        .frame(width: recording ? 28 : 58, height: recording ? 28 : 58)
                 } else {
-                    Circle().fill(Color.white).frame(width: 62, height: 62)
+                    Circle().fill(Color.white).frame(width: 72, height: 72)
                 }
             }
+            .frame(width: 74, height: 74)
             .animation(.easeInOut(duration: 0.15), value: recording)
         }
     }
 }
 
-struct ExposureSlider: View {
+/// 노출 보정 눈금자 (⅓ 눈금). 좌우로 끌어서 맞추고 두 번 누르면 0
+struct ExposureRuler: View {
     @Binding var value: Float
     let range: ClosedRange<Float>
+    @State private var start: Float?
 
     var body: some View {
         GeometryReader { geo in
-            let h = geo.size.height
-            let t = CGFloat((value - range.lowerBound) / max(range.upperBound - range.lowerBound, 0.01))
-            ZStack(alignment: .top) {
-                Capsule().fill(Color.black.opacity(0.45)).frame(width: 6).frame(maxWidth: .infinity)
-                Image(systemName: "sun.max.fill").foregroundStyle(accent)
-                    .offset(y: (1 - t) * (h - 24))
-                Text(String(format: "%+.1f", value)).font(.caption2.monospacedDigit()).foregroundStyle(.white)
-                    .offset(y: h + 2)
+            let w = geo.size.width, h = geo.size.height
+            let span = max(range.upperBound - range.lowerBound, 0.01)
+            let x = { (v: Float) -> CGFloat in CGFloat((min(max(v, range.lowerBound), range.upperBound) - range.lowerBound) / span) * w }
+            ZStack {
+                ForEach(0...12, id: \.self) { i in
+                    let v = range.lowerBound + span * Float(i) / 12
+                    let major = i % 3 == 0
+                    Rectangle().fill(Color.white.opacity(major ? 0.75 : 0.3))
+                        .frame(width: 1, height: major ? 13 : 9)
+                        .position(x: x(v), y: h - 9)
+                    if major {
+                        Text(abs(v) < 0.05 ? "0" : String(format: "%+.0f", v))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Color.white.opacity(abs(v - value) < 0.5 ? 1 : 0.4))
+                            .position(x: x(v), y: 7)
+                    }
+                }
+                Rectangle().fill(accent).frame(width: 3, height: 18).position(x: x(value), y: h - 9)
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                let k = Float(1 - min(max(g.location.y / h, 0), 1))
-                value = ((range.lowerBound + k * (range.upperBound - range.lowerBound)) * 10).rounded() / 10
-            })
+            .gesture(DragGesture(minimumDistance: 4)
+                .onChanged { g in
+                    if start == nil { start = value }
+                    let v = min(max((start ?? 0) + Float(g.translation.width / max(w, 1)) * span, range.lowerBound), range.upperBound)
+                    let r = (v * 10).rounded() / 10
+                    value = r == 0 ? 0 : r   // -0.0 이 "-0.0" 으로 보이지 않게
+                }
+                .onEnded { _ in start = nil })
             .onTapGesture(count: 2) { value = 0 }
         }
+        .accessibilityLabel("노출 보정")
+        .accessibilityValue(String(format: "%+.1f", value))
     }
 }
 

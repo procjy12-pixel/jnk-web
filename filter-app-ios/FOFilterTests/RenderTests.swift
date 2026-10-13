@@ -116,6 +116,28 @@ final class RenderTests: XCTestCase {
         XCTAssertLessThan(row[0], 60)
     }
 
+    /// 미리보기 모서리를 둥글게: 귀퉁이만 검정, 변 가운데와 한가운데는 사진 그대로
+    func testPreviewRoundsCorners() throws {
+        let device = try XCTUnwrap(r.device)
+        let queue = try XCTUnwrap(r.queue)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 40, height: 60, mipmapped: false)
+        desc.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        desc.storageMode = .shared
+        let tex = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        let cb = try XCTUnwrap(queue.makeCommandBuffer())
+        r.renderFit(solid(CIColor(red: 1, green: 0, blue: 0), 40, 60), size: CGSize(width: 40, height: 60),
+                    commandBuffer: cb, pixelFormat: .bgra8Unorm, cornerRadius: 12) { tex }
+        cb.commit()
+        cb.waitUntilCompleted()
+        func red(_ x: Int, _ y: Int) -> UInt8 {
+            var px = [UInt8](repeating: 0, count: 4)
+            tex.getBytes(&px, bytesPerRow: 4, from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
+            return px[2]
+        }
+        for (x, y) in [(0, 0), (39, 0), (0, 59), (39, 59)] { XCTAssertLessThan(red(x, y), 40, "귀퉁이 (\(x), \(y))") }
+        for (x, y) in [(20, 0), (0, 30), (20, 30), (39, 30), (20, 59)] { XCTAssertGreaterThan(red(x, y), 200, "안쪽 (\(x), \(y))") }
+    }
+
     /// 카메라 화면 조절: 그레인·비네팅은 굽지 않고 바로, 강도는 끄는 동안 여러 번 바뀌어도 마지막 값으로 구워짐
     @MainActor
     func testCameraLookSlidersReachGrade() async throws {

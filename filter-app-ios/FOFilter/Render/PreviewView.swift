@@ -46,10 +46,11 @@ final class PreviewMetalView: UIView {
     }
 
     func display(_ image: CIImage) {
-        lock.lock(); let size = drawableSize; lock.unlock()
+        lock.lock(); let size = drawableSize; let scale = screenScale; lock.unlock()
         guard size.width > 0, let queue = Renderer.shared.queue,
               let drawable = metalLayer.nextDrawable(), let cb = queue.makeCommandBuffer() else { return }
-        let rect = Renderer.shared.renderFit(image, size: size, commandBuffer: cb, pixelFormat: metalLayer.pixelFormat) { drawable.texture }
+        let rect = Renderer.shared.renderFit(image, size: size, commandBuffer: cb, pixelFormat: metalLayer.pixelFormat,
+                                             cornerRadius: 14 * scale) { drawable.texture }
         cb.present(drawable)
         cb.commit()
         lock.lock(); drawnRect = rect; lock.unlock()

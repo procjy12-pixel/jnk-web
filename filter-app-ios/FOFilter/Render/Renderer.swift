@@ -193,25 +193,33 @@ final class Renderer {
     // MARK: 미리보기 (Metal)
 
     /// 화면 크기 `size` 안에 비율 유지해 가운데 그립니다. 반환: 그려진 영역 (픽셀, 위쪽 원점).
+    /// `cornerRadius`(픽셀)를 주면 그려진 사진의 모서리를 둥글게.
     @discardableResult
     func renderFit(_ image: CIImage, size: CGSize, commandBuffer: MTLCommandBuffer, pixelFormat: MTLPixelFormat,
-                   texture: @escaping () -> MTLTexture) -> CGRect {
+                   cornerRadius: CGFloat = 0, texture: @escaping () -> MTLTexture) -> CGRect {
         let e = image.extent
         guard e.width > 0, e.height > 0, size.width > 0, size.height > 0 else { return .zero }
         let s = min(size.width / e.width, size.height / e.height)
         let w = e.width * s, h = e.height * s
         let ox = ((size.width - w) / 2).rounded(), oy = ((size.height - h) / 2).rounded()
-        let fitted = image
+        var fitted = image
             .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
             .transformed(by: CGAffineTransform(scaleX: s, y: s))
             .transformed(by: CGAffineTransform(translationX: ox, y: oy))
+        let drawn = CGRect(x: ox, y: oy, width: w, height: h)
+        if cornerRadius > 0, let mask = CIFilter(name: "CIRoundedRectangleGenerator", parameters: [
+            "inputExtent": CIVector(cgRect: drawn), "inputRadius": min(cornerRadius, w / 2, h / 2), "inputColor": CIColor.white,
+        ])?.outputImage {
+            // 둥근 네모 안쪽만 남김
+            fitted = fitted.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: mask.cropped(to: drawn)])
+        }
         let bounds = CGRect(origin: .zero, size: size)
         let composed = fitted.composited(over: CIImage(color: .black).cropped(to: bounds))
         let dest = CIRenderDestination(width: Int(size.width), height: Int(size.height), pixelFormat: pixelFormat,
                                        commandBuffer: commandBuffer, mtlTextureProvider: texture)
         dest.colorSpace = srgb
         _ = try? context.startTask(toRender: composed, from: bounds, to: dest, at: .zero)
-        return CGRect(x: ox, y: oy, width: w, height: h)
+        return drawn
     }
 }
 
