@@ -20,7 +20,16 @@ final class AppModel: ObservableObject {
     let store = SettingsStore.shared
     let library = LutLibrary.shared
     private let work = DispatchQueue(label: "app.grade", qos: .userInitiated)
-    private var gradeVersion = 0
+    /// LUT 를 굽는 설정 (그레인·비네팅은 굽지 않음)
+    private struct ColorKey: Equatable {
+        let lutKey: String?
+        let intensity: Float
+        let adjust: MakerParams
+    }
+    private var bakedKey: ColorKey?
+    private var baking = false
+    private var gradeDirty = false
+    private var shareTask: Task<Void, Never>?
 
     init() {
         settings = SettingsStore.shared.current ?? Settings()
@@ -54,15 +63,22 @@ final class AppModel: ObservableObject {
 
     private static let isExtension = Bundle.main.bundlePath.hasSuffix(".appex")
 
-    /// 잠금화면 카메라도 지금 설정(LUT·프레임·워터마크)으로 찍게 넘겨 둠 (iOS 18+)
+    /// 잠금화면 카메라도 지금 설정(LUT·프레임·워터마크)으로 찍게 넘겨 둠 (iOS 18+).
+    /// 슬라이더를 끄는 동안엔 계속 바뀌니 멈춘 뒤 마지막 값만 넘김
     private func shareWithLockCamera() {
         guard !Self.isExtension, #available(iOS 18.0, *) else { return }
-        let c = LockCameraContext(settings: settings, watermark: watermark)
-        Task.detached { try? await FOFilterCaptureIntent.updateAppContext(c) }
+        shareTask?.cancel()
+        shareTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let c = LockCameraContext(settings: self.settings, watermark: self.watermark)
+            try? await FOFilterCaptureIntent.updateAppContext(c)
+        }
     }
 
     func reloadUserLuts() {
         entries = entries.filter { $0.category != .mine } + library.userLuts()
+        bakedKey = nil   // 지우고 같은 이름으로 다시 만든 LUT 는 키가 같아도 내용이 다름
     }
 
     func entry(_ key: String?) -> LutEntry? { key.flatMap { k in entries.first { $0.key == k } } }
@@ -86,15 +102,29 @@ final class AppModel: ObservableObject {
         recent = store.recent
     }
 
+    /// 카메라에서 슬라이더를 끌면 연달아 불림: 굽는 중이면 끝난 뒤 마지막 값으로 한 번만 다시 굽고,
+    /// 그레인·비네팅만 바뀌었으면 굽지 않고 바로 반영
     private func rebuildGrade() {
         guard loaded else { return }
-        gradeVersion += 1
-        let v = gradeVersion
+        if baking { gradeDirty = true; return }
         let s = settings
+        let key = ColorKey(lutKey: s.lutKey, intensity: s.intensity, adjust: s.adjust)
+        if key == bakedKey {
+            var g = grade
+            g.grain = s.grain; g.vignette = s.vignette
+            grade = g
+            return
+        }
+        baking = true
         let base = entry(s.lutKey)?.lut
         work.async {
             let g = PreparedGrade.make(settings: s, base: base)
-            DispatchQueue.main.async { if v == self.gradeVersion { self.grade = g } }
+            DispatchQueue.main.async {
+                self.baking = false
+                self.bakedKey = key
+                self.grade = g
+                if self.gradeDirty { self.gradeDirty = false; self.rebuildGrade() }
+            }
         }
     }
 }

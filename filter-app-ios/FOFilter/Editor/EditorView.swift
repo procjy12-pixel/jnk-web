@@ -7,8 +7,8 @@ struct EditorView: View {
     enum Tab: String, CaseIterable { case filter = "필터", adjust = "보정", effect = "효과", frame = "프레임", text = "글자" }
 
     @EnvironmentObject var app: AppModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
+    let onClose: () -> Void
     @StateObject private var model: EditorModel
 
     @State private var tab: Tab = .filter
@@ -28,7 +28,10 @@ struct EditorView: View {
     @State private var askSave = false
     @State private var newName = ""
 
-    init(item: EditorItem) { _model = StateObject(wrappedValue: EditorModel(item: item)) }
+    init(item: EditorItem, onClose: @escaping () -> Void) {
+        _model = StateObject(wrappedValue: EditorModel(item: item))
+        self.onClose = onClose
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,7 +63,7 @@ struct EditorView: View {
 
     private var header: some View {
         HStack {
-            Button("닫기") { model.close(); dismiss() }
+            Button("닫기") { model.close(); onClose() }
             Spacer()
             Text(model.isVideo ? "영상 편집" : "사진 편집").font(.headline)
             Spacer()
@@ -245,7 +248,8 @@ struct EditorView: View {
                 }
             }
         }
-        .background(Color(white: 0.07))
+        // 탭 줄은 홈 표시줄 위에 두고 바탕색만 화면 끝까지
+        .background(Color(white: 0.07).ignoresSafeArea(edges: .bottom))
     }
 
     @ViewBuilder private var panel: some View {
@@ -259,51 +263,54 @@ struct EditorView: View {
     }
 
     private var filterPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !app.recent.isEmpty {
+        // 최근 줄에 두 줄짜리 LUT 이름까지 있으면 패널 높이를 넘으니 넘칠 땐 스크롤
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if !app.recent.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text("최근").font(.caption.bold()).foregroundStyle(accent)
+                            ForEach(Array(app.recent.enumerated()), id: \.offset) { _, r in
+                                Chip(title: r.label, on: false) { model.apply(recent: r) }
+                            }
+                        }.padding(.horizontal, 14)
+                    }
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        Text("최근").font(.caption.bold()).foregroundStyle(accent)
-                        ForEach(Array(app.recent.enumerated()), id: \.offset) { _, r in
-                            Chip(title: r.label, on: false) { model.apply(recent: r) }
+                        ForEach(LutCategory.allCases, id: \.self) { c in Chip(title: c.rawValue, on: category == c) { category = c } }
+                    }.padding(.horizontal, 14)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 10) {
+                        if category == .mine {
+                            Button { showImporter = true } label: {
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                                        .frame(width: 64, height: 64).overlay(Image(systemName: "plus"))
+                                    Text(".cube 가져오기").font(.caption2)
+                                }.frame(width: 76)
+                            }
+                        }
+                        ForEach(app.entries(in: category)) { e in
+                            LutTile(entry: e, thumb: model.thumbs[e.key], on: e.key == model.settings.lutKey) { model.select(e) }
+                                .contextMenu {
+                                    Button { share = (try? app.library.exportFile(e)).map(ShareItem.init) } label: { Label(".cube 로 내보내기", systemImage: "square.and.arrow.up") }
+                                    if e.category == .mine {
+                                        Button(role: .destructive) { model.delete(e) } label: { Label("삭제", systemImage: "trash") }
+                                    }
+                                }
                         }
                     }.padding(.horizontal, 14)
                 }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LutCategory.allCases, id: \.self) { c in Chip(title: c.rawValue, on: category == c) { category = c } }
+                SliderRow(title: "강도", value: $model.settings.intensity, range: 0...1, def: 1, format: pct)
+                    .padding(.horizontal, 14)
+                Button { newName = ""; askName = true } label: {
+                    Label("이 설정을 LUT로 저장", systemImage: "square.and.arrow.down").font(.footnote)
                 }.padding(.horizontal, 14)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 10) {
-                    if category == .mine {
-                        Button { showImporter = true } label: {
-                            VStack(spacing: 5) {
-                                RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                    .frame(width: 64, height: 64).overlay(Image(systemName: "plus"))
-                                Text(".cube 가져오기").font(.caption2)
-                            }.frame(width: 76)
-                        }
-                    }
-                    ForEach(app.entries(in: category)) { e in
-                        LutTile(entry: e, thumb: model.thumbs[e.key], on: e.key == model.settings.lutKey) { model.select(e) }
-                            .contextMenu {
-                                Button { share = (try? app.library.exportFile(e)).map(ShareItem.init) } label: { Label(".cube 로 내보내기", systemImage: "square.and.arrow.up") }
-                                if e.category == .mine {
-                                    Button(role: .destructive) { model.delete(e) } label: { Label("삭제", systemImage: "trash") }
-                                }
-                            }
-                    }
-                }.padding(.horizontal, 14)
-            }
-            SliderRow(title: "강도", value: $model.settings.intensity, range: 0...1, def: 1, format: pct)
-                .padding(.horizontal, 14)
-            Button { newName = ""; askName = true } label: {
-                Label("이 설정을 LUT로 저장", systemImage: "square.and.arrow.down").font(.footnote)
-            }.padding(.horizontal, 14)
+            .padding(.top, 8)
         }
-        .padding(.top, 8)
     }
 
     private var adjustPanel: some View {
@@ -403,8 +410,8 @@ struct EditorView: View {
 
 // MARK: - 부품
 
-private func pct(_ v: Float) -> String { "\(Int((v * 100).rounded()))" }
-private func signedPct(_ v: Float) -> String { String(format: "%+d", Int((v * 100).rounded())) }
+func pct(_ v: Float) -> String { "\(Int((v * 100).rounded()))" }
+func signedPct(_ v: Float) -> String { String(format: "%+d", Int((v * 100).rounded())) }
 
 struct SliderRow: View {
     let title: String

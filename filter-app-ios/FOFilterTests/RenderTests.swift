@@ -115,5 +115,40 @@ final class RenderTests: XCTestCase {
         XCTAssertGreaterThan(row[2], 200, "위쪽이 빨강이어야 함 (BGRA \(Array(row[0..<4])))")
         XCTAssertLessThan(row[0], 60)
     }
+
+    /// 카메라 화면 조절: 그레인·비네팅은 굽지 않고 바로, 강도는 끄는 동안 여러 번 바뀌어도 마지막 값으로 구워짐
+    @MainActor
+    func testCameraLookSlidersReachGrade() async throws {
+        let saved = SettingsStore.shared.current
+        defer { SettingsStore.shared.current = saved }
+        let app = AppModel()
+        app.load()
+
+        func baked() -> Data? { PreparedGrade.make(settings: app.settings, base: app.entry(app.settings.lutKey)?.lut).cubeData }
+        func settle(_ want: Data?, _ what: String) async throws {
+            for _ in 0..<200 where app.grade.cubeData != want { try await Task.sleep(nanoseconds: 25_000_000) }
+            XCTAssertEqual(app.grade.cubeData, want, what)
+        }
+
+        for _ in 0..<200 where !app.loaded { try await Task.sleep(nanoseconds: 25_000_000) }
+        var s = Settings()
+        s.lutKey = Look.tealOrange.key
+        app.settings = s
+        let cube = baked()
+        XCTAssertNotNil(cube)
+        try await settle(cube, "처음 LUT")
+
+        app.settings.grain = 0.37
+        app.settings.vignette = 0.6
+        XCTAssertEqual(app.grade.grain, 0.37)
+        XCTAssertEqual(app.grade.vignette, 0.6)
+        XCTAssertEqual(app.grade.cubeData, cube, "그레인·비네팅만 바꾸면 LUT 는 그대로")
+
+        for i in 1...20 { app.settings.intensity = 1 - Float(i) * 0.02 }
+        let dimmed = baked()
+        XCTAssertNotEqual(dimmed, cube)
+        try await settle(dimmed, "강도 60%")
+        XCTAssertEqual(app.grade.grain, 0.37)
+    }
 }
 #endif
