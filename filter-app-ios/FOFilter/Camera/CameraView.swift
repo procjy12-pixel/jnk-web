@@ -45,6 +45,17 @@ struct CameraView: View {
             if let lock { cam.saveImage = lock.save }
             cam.update(settings: app.settings, grade: app.grade, watermark: app.watermark)
             cam.start()
+            #if targetEnvironment(simulator)
+            // 스토어 스크린샷용: 실행 환경변수로 필터 · 서랍 · 색 맞추기 상태를 정해 둠
+            let env = ProcessInfo.processInfo.environment
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let j = env["SHOT_SETTINGS"]?.data(using: .utf8),
+                   let v = try? JSONDecoder().decode(Settings.self, from: j) { app.settings = v }
+                if let t = env["SHOT_TAB"], let tab = DrawerTab(rawValue: t) { drawerOpen = true; drawerTab = tab }
+                else if env["SHOT_IMAGE"] != nil { drawerOpen = false }
+                if env["SHOT_MATCH"] != nil { cam.colorMatch = true }
+            }
+            #endif
         }
         .onReceive(app.$grade) { g in cam.update(settings: app.settings, grade: g, watermark: app.watermark) }
         .onReceive(app.$watermark) { w in cam.update(settings: app.settings, grade: app.grade, watermark: w) }

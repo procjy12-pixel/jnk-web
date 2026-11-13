@@ -57,6 +57,9 @@ final class CameraController: NSObject, ObservableObject {
     private var watermark = Watermark()
     private var orientation: UIDeviceOrientation = .portrait
     private weak var preview: PreviewMetalView?
+    #if targetEnvironment(simulator)
+    private var shotFeed: DispatchSourceTimer?
+    #endif
     private var frameIndex = 0
     private var frameSize: CGSize = .zero   // 세로로 돌린 카메라 프레임 크기
     // 색 맞추기: matchOn 은 lock 으로, 나머지는 카메라 스레드에서만
@@ -97,6 +100,23 @@ final class CameraController: NSObject, ObservableObject {
 
     func start() {
         startMotion()
+        #if targetEnvironment(simulator)
+        // 시뮬레이터엔 카메라가 없어서, 스토어 스크린샷을 찍을 때만 사진 한 장을 미리보기로 흘림
+        if let p = ProcessInfo.processInfo.environment["SHOT_IMAGE"],
+           let img = CIImage(contentsOf: URL(fileURLWithPath: p)) {
+            authorized = true
+            let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "shot.feed"))
+            t.schedule(deadline: .now() + 0.3, repeating: 1.0 / 15)
+            t.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.frameIndex &+= 1
+                self.showPreview(img, time: .zero)
+            }
+            t.resume()
+            shotFeed = t
+            return
+        }
+        #endif
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             authorized = true
@@ -489,9 +509,13 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
             return
         }
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let (s, g, wm, _) = snapshot()
         frameIndex &+= 1
         let base = CIImage(cvPixelBuffer: pb)
+        showPreview(base, time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+    }
+
+    private func showPreview(_ base: CIImage, time: CMTime) {
+        let (s, g, wm, _) = snapshot()
         let r = Renderer.shared
         lock.lock(); frameSize = base.extent.size; lock.unlock()
 
@@ -499,7 +523,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
             let rs = recordSettings
             let img = r.process(Self.upright(base, recordOrientation), settings: rs, grade: g, watermark: wm,
                                 grainScale: 1, seed: frameIndex)
-            appendVideo(img, at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            appendVideo(img, at: time)
         }
 
         lock.lock(); let view = preview; lock.unlock()
