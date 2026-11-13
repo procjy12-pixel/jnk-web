@@ -109,7 +109,7 @@ final class EditorModel: ObservableObject {
         let s = settings
         let lut = baseLut(s)
         let base = self.base!
-        let key = "\(s.lutKey ?? "")|\(s.intensity)|\(s.grain)|\(s.vignette)|\(s.adjust)"
+        let key = "\(s.lutKey ?? "")|\(s.intensity)|\(s.grain)|\(s.vignette)|\(s.halation)|\(s.adjust)"
         let cached = key == gradeKey ? gradeCache : nil
         queue.async {
             let grade = cached ?? PreparedGrade.make(settings: s, base: lut)

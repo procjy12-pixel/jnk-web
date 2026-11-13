@@ -39,6 +39,7 @@ struct Settings: Codable, Equatable {
     var intensity: Float = 1
     var grain: Float = Look.tealOrange.grain
     var vignette: Float = Look.tealOrange.vignette
+    var halation: Float = 0
     var adjust = MakerParams()
     var frame: Frame = .original
     var frameFlip = false
@@ -53,6 +54,25 @@ struct Settings: Codable, Equatable {
         var a = self, b = o
         a.cropX = 0; a.cropY = 0; b.cropX = 0; b.cropY = 0
         return a == b
+    }
+}
+
+extension Settings {
+    /// 예전 버전이 저장한 설정에는 나중에 생긴 값(할레이션 등)이 없으니, 없는 값은 기본값으로 읽습니다.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        lutKey = try c.decodeIfPresent(String.self, forKey: .lutKey)
+        if let v = try c.decodeIfPresent(String.self, forKey: .lutName) { lutName = v }
+        if let v = try c.decodeIfPresent(Float.self, forKey: .intensity) { intensity = v }
+        if let v = try c.decodeIfPresent(Float.self, forKey: .grain) { grain = v }
+        if let v = try c.decodeIfPresent(Float.self, forKey: .vignette) { vignette = v }
+        if let v = try c.decodeIfPresent(Float.self, forKey: .halation) { halation = v }
+        if let v = try c.decodeIfPresent(MakerParams.self, forKey: .adjust) { adjust = v }
+        if let v = try c.decodeIfPresent(Frame.self, forKey: .frame) { frame = v }
+        if let v = try c.decodeIfPresent(Bool.self, forKey: .frameFlip) { frameFlip = v }
+        if let v = try c.decodeIfPresent(Float.self, forKey: .cropX) { cropX = v }
+        if let v = try c.decodeIfPresent(Float.self, forKey: .cropY) { cropY = v }
     }
 }
 

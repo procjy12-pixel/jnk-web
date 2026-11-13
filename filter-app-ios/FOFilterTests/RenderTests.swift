@@ -66,6 +66,36 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(out.extent, img.extent)
     }
 
+    func testHalationGlowsRedAroundHighlightsOnly() {
+        // 어두운 바탕 가운데 흰 네모: 네모 바로 바깥은 붉게 밝아지고, 먼 구석은 그대로
+        let dark = solid(CIColor(red: 0.05, green: 0.05, blue: 0.05), 400, 400)
+        let white = solid(CIColor(red: 1, green: 1, blue: 1), 80, 80).transformed(by: CGAffineTransform(translationX: 160, y: 160))
+        let img = white.composited(over: dark)
+        let out = r.apply(img, PreparedGrade(lut: nil, grain: 0, vignette: 0, halation: 1))
+        let near = CGRect(x: 244, y: 195, width: 4, height: 10)
+        let far = CGRect(x: 0, y: 0, width: 10, height: 10)
+        let nearAfter = mean(r.rgbaPixels(out.cropped(to: near))), nearBefore = mean(r.rgbaPixels(img.cropped(to: near)))
+        let farAfter = mean(r.rgbaPixels(out.cropped(to: far))), farBefore = mean(r.rgbaPixels(img.cropped(to: far)))
+        XCTAssertGreaterThan(nearAfter.x, nearBefore.x + 15, "가까운 곳 \(nearBefore) → \(nearAfter)")
+        XCTAssertGreaterThan(nearAfter.x, nearAfter.z + 15, "붉은빛이어야 함 \(nearAfter)")
+        XCTAssertEqual(farAfter.x, farBefore.x, accuracy: 2)
+        XCTAssertEqual(out.extent, img.extent)
+        // 0 이면 아무것도 안 바뀜
+        let off = mean(r.rgbaPixels(r.apply(img, PreparedGrade(lut: nil, grain: 0, vignette: 0)).cropped(to: near)))
+        XCTAssertEqual(off.x, nearBefore.x, accuracy: 1)
+    }
+
+    func testOldSavedSettingsStillLoad() throws {
+        // 할레이션이 생기기 전에 저장된 설정 (halation 키 없음)
+        let old = #"{"lutName":"틸앤오렌지","intensity":0.8,"grain":0.2,"vignette":0.3,"adjust":{},"frame":"ORIGINAL","frameFlip":false,"cropX":0.5,"cropY":0.5}"#
+        var s = Settings(); s.halation = 0.4; s.grain = 0.2
+        let round = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(round, s)
+        if let d = try? JSONDecoder().decode(Settings.self, from: Data(old.utf8)) {
+            XCTAssertEqual(d.halation, 0); XCTAssertEqual(d.grain, 0.2)
+        }
+    }
+
     func testGrainKeepsMeanAddsNoise() {
         let img = solid(CIColor(red: 0.5, green: 0.5, blue: 0.5), 120, 120)
         let px = r.rgbaPixels(r.apply(img, PreparedGrade(lut: nil, grain: 1, vignette: 0)))

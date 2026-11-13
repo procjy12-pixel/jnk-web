@@ -338,6 +338,7 @@ struct EditorView: View {
         VStack(spacing: 18) {
             SliderRow(title: "그레인", value: $model.settings.grain, range: 0...1, def: 0, format: pct)
             SliderRow(title: "비네팅", value: $model.settings.vignette, range: 0...1, def: 0, format: pct)
+            SliderRow(title: "할레이션", value: $model.settings.halation, range: 0...1, def: 0, format: pct)
             Text("슬라이더 이름을 누르면 기본값으로 돌아가요").font(.caption).foregroundStyle(.gray)
             Spacer()
         }

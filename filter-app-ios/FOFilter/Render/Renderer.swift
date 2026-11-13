@@ -9,11 +9,14 @@ struct PreparedGrade {
     var cubeSize = Lut3D.defaultSize
     var grain: Float = 0
     var vignette: Float = 0
+    /// 밝은 곳 둘레로 붉게 번지는 빛 (필름 할레이션). 0 이면 끔
+    var halation: Float = 0
 
     static let none = PreparedGrade()
 
     init() {}
-    init(lut: Lut3D?, grain: Float, vignette: Float) {
+    init(lut: Lut3D?, grain: Float, vignette: Float, halation: Float = 0) {
+        self.halation = halation
         cubeData = lut?.cubeData()
         cubeSize = lut?.size ?? Lut3D.defaultSize
         self.grain = grain
@@ -24,7 +27,7 @@ struct PreparedGrade {
     static func make(settings s: Settings, base: Lut3D?) -> PreparedGrade {
         let lut: Lut3D? = (base == nil && s.adjust.isNeutral) ? nil
             : LutMaker.build(base: base, params: s.adjust, baseIntensity: s.intensity)
-        return PreparedGrade(lut: lut, grain: s.grain, vignette: s.vignette)
+        return PreparedGrade(lut: lut, grain: s.grain, vignette: s.vignette, halation: s.halation)
     }
 }
 
@@ -83,6 +86,7 @@ final class Renderer {
             f.setValue(srgb, forKey: "inputColorSpace")
             img = f.outputImage ?? img
         }
+        if g.halation > 0 { img = halation(img, extent: extent, amount: g.halation) }
         guard g.vignette > 0 || g.grain > 0 else { return img }
         img = img.applyingFilter("CILinearToSRGBToneCurve")
         if g.vignette > 0, let mask = vignetteMask(extent: extent, amount: g.vignette) {
@@ -94,6 +98,45 @@ final class Renderer {
                 .applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: img])
         }
         return img.applyingFilter("CISRGBToneCurveToLinear").cropped(to: extent)
+    }
+
+    /// 할레이션: 밝은 곳(선형 밝기 0.5 위)을 골라 흐린 뒤, 원래 밝던 자리는 빼서 **가장자리 바깥으로 번진 빛만** 남기고
+    /// 주황빛으로 물들여 원본에 더합니다. 밝은 면 자체는 날아가지 않습니다 (필름 뒷면에서 되비친 빛 모양).
+    /// 흐림 반경은 긴 변의 1.2% 라 미리보기와 원본 해상도에서 같은 크기로 보입니다.
+    private func halation(_ img: CIImage, extent: CGRect, amount: Float) -> CIImage {
+        let a = CGFloat(amount)
+        let k: CGFloat = 3
+        let lum = CIVector(x: 0.2126 * k, y: 0.7152 * k, z: 0.0722 * k, w: 0)
+        let bias = CIVector(x: -0.5 * k, y: -0.5 * k, z: -0.5 * k, w: 0)
+        let opaque = CIVector(x: 0, y: 0, z: 0, w: 1)
+        let clamp: [String: Any] = ["inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 1),
+                                    "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)]
+        let mask = img
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": lum, "inputGVector": lum, "inputBVector": lum,
+                "inputAVector": opaque, "inputBiasVector": bias])
+            .applyingFilter("CIColorClamp", parameters: clamp)
+        let blurred = mask.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(extent.width, extent.height) * 0.012])
+            .cropped(to: extent)
+        // 번진 빛 − 원래 밝던 자리 (조금은 남겨 밝은 면에도 따뜻한 기운이 돌게)
+        let glow = blurred
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 1, w: 0), "inputAVector": opaque])
+        let edge = mask
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0.9, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.9, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.9, w: 0), "inputAVector": opaque])
+            .applyingFilter("CISubtractBlendMode", parameters: [kCIInputBackgroundImageKey: glow])
+            .applyingFilter("CIColorClamp", parameters: clamp)
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1.1 * a, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 0.26 * a, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.07 * a, w: 0),
+                "inputAVector": opaque])
+        // CIAdditionCompositing 은 알파까지 더해 화면 전체가 밝아진다 → 색만 더하는 Linear Dodge 로
+        return edge.applyingFilter("CILinearDodgeBlendMode", parameters: [kCIInputBackgroundImageKey: img]).cropped(to: extent)
     }
 
     private let maskLock = NSLock()

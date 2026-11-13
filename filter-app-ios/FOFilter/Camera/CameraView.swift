@@ -263,6 +263,7 @@ struct CameraView: View {
         VStack(spacing: 18) {
             SliderRow(title: "그레인", value: $app.settings.grain, range: 0...1, def: 0, format: pct)
             SliderRow(title: "비네팅", value: $app.settings.vignette, range: 0...1, def: 0, format: pct)
+            SliderRow(title: "할레이션", value: $app.settings.halation, range: 0...1, def: 0, format: pct)
         }
         .padding(.horizontal, 14)
     }

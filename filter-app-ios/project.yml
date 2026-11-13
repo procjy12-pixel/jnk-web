@@ -8,8 +8,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: RMADZLZ5UC
-    MARKETING_VERSION: "1.4"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.5"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   FOFilter:
     type: application
@@ -28,7 +28,7 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: FOFilter
+        CFBundleDisplayName: 시네모리
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
@@ -68,7 +68,7 @@ targets:
     info:
       path: Support/Controls-Info.plist
       properties:
-        CFBundleDisplayName: FOFilter
+        CFBundleDisplayName: 시네모리
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -99,7 +99,7 @@ targets:
     info:
       path: Support/LockCamera-Info.plist
       properties:
-        CFBundleDisplayName: FOFilter
+        CFBundleDisplayName: 시네모리
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: 잠금화면에서 필터를 입힌 화면을 보면서 사진을 찍기 위해 카메라를 씁니다.

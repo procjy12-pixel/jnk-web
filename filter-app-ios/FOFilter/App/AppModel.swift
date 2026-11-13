@@ -111,7 +111,7 @@ final class AppModel: ObservableObject {
         let key = ColorKey(lutKey: s.lutKey, intensity: s.intensity, adjust: s.adjust)
         if key == bakedKey {
             var g = grade
-            g.grain = s.grain; g.vignette = s.vignette
+            g.grain = s.grain; g.vignette = s.vignette; g.halation = s.halation
             grade = g
             return
         }
