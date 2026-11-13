@@ -25,6 +25,18 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var exposureBias: Float = 0
     @Published private(set) var exposureRange: ClosedRange<Float> = -2...2
     @Published var message: String?
+    /// 영상 설정. 영상 모드에서 바꾸면 바로 카메라에 반영 (녹화 중엔 못 바꿈)
+    @Published var video = VideoSpec.saved {
+        didSet {
+            guard video != oldValue else { return }
+            video.save()
+            if mode == .video, !isRecording { reconfigure(audio: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) }
+        }
+    }
+    /// 이 카메라가 되는 해상도@프레임 조합
+    @Published private(set) var videoCombos: Set<String> = []
+    /// 폰을 든 방향에 맞춰 아이콘 · 글자를 돌릴 각도(도). 화면 배치는 그대로
+    @Published private(set) var uiAngle: Double = 0
     /// 색 맞추기(이중합치) 켜짐 · 지금 색이 맞았는지
     /// 색 맞추기(이중합치). 처음부터 켜져 있고, 끄면 꺼진 채로 기억함
     @Published var colorMatch = CameraController.savedColorMatch {
@@ -88,6 +100,7 @@ final class CameraController: NSObject, ObservableObject {
     // 녹화 (videoQueue 에서만)
     private var wantRecord = false
     private var recordOrientation: UIDeviceOrientation = .portrait
+    private var recordSpec = VideoSpec()
     private var recordSettings = Settings()
     private var writer: AVAssetWriter?
     private var writerVideo: AVAssetWriterInput?
@@ -213,9 +226,12 @@ final class CameraController: NSObject, ObservableObject {
             dev.unlockForConfiguration()
         }
         let range = dev.minExposureTargetBias...dev.maxExposureTargetBias
+        var combos = Set<String>()
+        for r in VideoSpec.Res.allCases { for f in VideoSpec.fpsOptions where Self.format(dev, r, f) != nil { combos.insert(VideoSpec.combo(r, f)) } }
         let shown = buttons.count > 1 ? buttons : []
         DispatchQueue.main.async {
             self.lenses = shown
+            self.videoCombos = combos
             self.zoomDisplay = 1
             self.exposureBias = 0
             self.exposureRange = max(range.lowerBound, -3)...min(range.upperBound, 3)
@@ -228,6 +244,9 @@ final class CameraController: NSObject, ObservableObject {
             if c.isVideoMirroringSupported {
                 c.automaticallyAdjustsVideoMirroring = false
                 c.isVideoMirrored = position == .front
+            }
+            if c.isVideoStabilizationSupported {
+                c.preferredVideoStabilizationMode = (mode == .video && video.stabilize) ? .standard : .off
             }
         }
     }
@@ -247,9 +266,19 @@ final class CameraController: NSObject, ObservableObject {
 
     private func reconfigure(audio: Bool) {
         let m = mode
+        let spec = video
         sessionQueue.async {
             self.session.beginConfiguration()
-            self.session.sessionPreset = m == .photo ? .photo : (self.session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high)
+            if m == .photo {
+                if let d = self.device, (try? d.lockForConfiguration()) != nil {
+                    d.activeVideoMinFrameDuration = .invalid; d.activeVideoMaxFrameDuration = .invalid
+                    d.unlockForConfiguration()
+                }
+                self.session.sessionPreset = .photo
+            } else if !self.applyVideoFormat(spec) {
+                self.session.sessionPreset = self.session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+            }
+            self.restoreZoom()
             if audio, self.audioInput == nil, let mic = AVCaptureDevice.default(for: .audio),
                let input = try? AVCaptureDeviceInput(device: mic), self.session.canAddInput(input) {
                 self.session.addInput(input)
@@ -265,6 +294,58 @@ final class CameraController: NSObject, ObservableObject {
             }
             self.configureConnections()
             self.session.commitConfiguration()
+        }
+    }
+
+    /// 해상도 · 프레임에 맞는 센서 형식 (8비트 · 그 프레임이 되는 것 중 가장 가벼운 것)
+    private static func format(_ d: AVCaptureDevice, _ r: VideoSpec.Res, _ fps: Int) -> AVCaptureDevice.Format? {
+        let top: (AVCaptureDevice.Format) -> Double = { $0.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0 }
+        return d.formats.filter { f in
+            let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return dim.width == r.size.w && dim.height == r.size.h
+                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                && f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= Double(fps) && Double(fps) <= $0.maxFrameRate }
+        }.min { top($0) < top($1) }
+    }
+
+    /// 세션 큐에서. 고른 해상도 · 프레임으로 센서를 맞춤. 안 되면 false
+    private func applyVideoFormat(_ v: VideoSpec) -> Bool {
+        guard let d = device, let f = Self.format(d, v.res, v.fps), (try? d.lockForConfiguration()) != nil else { return false }
+        d.activeFormat = f
+        let dur = CMTime(value: 1, timescale: CMTimeScale(v.fps))
+        d.activeVideoMinFrameDuration = dur
+        d.activeVideoMaxFrameDuration = dur
+        d.unlockForConfiguration()
+        return true
+    }
+
+    /// 센서 형식을 바꾸면 줌이 풀려서(여러 렌즈 폰은 초광각으로 감) 1배로 되돌림
+    private func restoreZoom() {
+        guard let d = device, (try? d.lockForConfiguration()) != nil else { return }
+        d.videoZoomFactor = min(max(wideFactor, d.minAvailableVideoZoomFactor), d.maxAvailableVideoZoomFactor)
+        d.unlockForConfiguration()
+        DispatchQueue.main.async { self.zoomDisplay = 1 }
+    }
+
+    /// 다음 해상도로. 지금 프레임이 그 해상도에서 안 되면 되는 프레임으로 옮김
+    func cycleResolution() {
+        let all = VideoSpec.Res.allCases
+        guard let i = all.firstIndex(of: video.res) else { return }
+        for k in 1...all.count {
+            let r = all[(i + k) % all.count]
+            let fpsList = [video.fps] + VideoSpec.fpsOptions.reversed().filter { $0 <= 30 } + [60]
+            if let f = fpsList.first(where: { videoCombos.contains(VideoSpec.combo(r, $0)) }) {
+                var v = video; v.res = r; v.fps = f; video = v; return
+            }
+        }
+    }
+
+    func cycleFps() {
+        let all = VideoSpec.fpsOptions
+        guard let i = all.firstIndex(of: video.fps) else { video.fps = 30; return }
+        for k in 1...all.count {
+            let f = all[(i + k) % all.count]
+            if videoCombos.contains(VideoSpec.combo(video.res, f)) { video.fps = f; return }
         }
     }
 
@@ -355,6 +436,8 @@ final class CameraController: NSObject, ObservableObject {
                 ? (g.y < 0 ? .portrait : .portraitUpsideDown)
                 : (g.x < 0 ? .landscapeLeft : .landscapeRight)
             self.lock.lock(); self.orientation = o; self.lock.unlock()
+            let a: Double = o == .landscapeLeft ? 90 : (o == .landscapeRight ? -90 : (o == .portraitUpsideDown ? 180 : 0))
+            DispatchQueue.main.async { if self.uiAngle != a { self.uiAngle = a } }
         }
     }
 
@@ -439,11 +522,13 @@ final class CameraController: NSObject, ObservableObject {
 
     private func startRecording() {
         let (s, _, _, o) = snapshot()
+        let spec = video
         isRecording = true
         recordSeconds = 0
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.recordSeconds += 1 }
         videoQueue.async {
             self.recordOrientation = o
+            self.recordSpec = spec
             self.recordSettings = s
             self.wantRecord = true
         }
@@ -480,9 +565,12 @@ final class CameraController: NSObject, ObservableObject {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("FOFilter-\(UUID().uuidString).mov")
         guard let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoCodecKey: recordSpec.codec.type,
             AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: width * height * 8],
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: recordSpec.bitrate(width: width, height: height),
+                AVVideoExpectedSourceFrameRateKey: recordSpec.fps,
+            ],
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,

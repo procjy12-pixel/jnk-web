@@ -97,6 +97,7 @@ struct CameraView: View {
                 Button { cam.flash = cam.flash == .off ? .on : (cam.flash == .on ? .auto : .off) } label: {
                     Image(systemName: cam.flash == .off ? "bolt.slash" : (cam.flash == .on ? "bolt.fill" : "bolt.badge.automatic"))
                         .foregroundStyle(cam.flash == .off ? Color.white : accent)
+                        .turned(cam.uiAngle)
                         .frame(width: 40, height: 40, alignment: .leading)
                 }
                 .accessibilityLabel("플래시")
@@ -105,10 +106,12 @@ struct CameraView: View {
                 Button { cam.colorMatch.toggle() } label: {
                     Image(systemName: "rectangle.center.inset.filled")
                         .foregroundStyle(cam.colorMatch ? accent : Color.white)
+                        .turned(cam.uiAngle)
                         .frame(width: 40, height: 40, alignment: .leading)
                 }
                 .accessibilityLabel("색 맞추기")
             }
+            if cam.mode == .video { videoChips }
             Spacer()
             if lock == nil {
                 // 켜진 쪽이 밝게
@@ -128,6 +131,34 @@ struct CameraView: View {
         .frame(height: 40)
     }
 
+    /// 영상 설정: 누를 때마다 다음 값으로. 녹화 중엔 잠김
+    private var videoChips: some View {
+        HStack(spacing: 5) {
+            chip(cam.video.res.rawValue, label: "해상도") { cam.cycleResolution() }
+            chip("\(cam.video.fps)", label: "프레임") { cam.cycleFps() }
+            chip(cam.video.codec.rawValue, label: "코덱") { cam.video.codec = cam.video.codec == .h264 ? .hevc : .h264 }
+            chip("\(cam.video.mbps)M", label: "비트레이트") {
+                let all = VideoSpec.Quality.allCases
+                cam.video.quality = all[((all.firstIndex(of: cam.video.quality) ?? 0) + 1) % all.count]
+            }
+            chip("STAB", on: cam.video.stabilize, label: "손떨림 보정") { cam.video.stabilize.toggle() }
+        }
+        .disabled(cam.isRecording)
+        .opacity(cam.isRecording ? 0.45 : 1)
+    }
+
+    private func chip(_ text: String, on: Bool = false, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(on ? Color.black : Color.white)
+                .padding(.horizontal, 7).frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 7).fill(on ? accent : Color.white.opacity(0.12)))
+        }
+        .accessibilityLabel(label)
+        .accessibilityValue(text)
+    }
+
     // MARK: 미리보기
 
     private var preview: some View {
@@ -143,12 +174,13 @@ struct CameraView: View {
                     }
                 }
                 if cam.matchActive {
-                    Text(cam.colorMatched ? "색이 맞았어요" : "아래 눈금자로 겹친 색을 하나로")
+                    Text(cam.colorMatched ? "MATCHED" : "ALIGN COLORS")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(cam.colorMatched ? Color.black : Color.white)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(cam.colorMatched ? accent : Color.black.opacity(0.45)))
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 14)
+                        .turned(cam.uiAngle)
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, abs(cam.uiAngle) == 90 ? 60 : 14)
                         .allowsHitTesting(false)
                 }
                 if let p = focusPoint {
@@ -162,13 +194,22 @@ struct CameraView: View {
                     .onEnded { _ in pinching = false }
             )
             .simultaneousGesture(SpatialTapGesture().onEnded { e in focus(e.location, in: geo.size) })
+            // 녹화 중엔 테두리가 빨갛게 (탈리 램프)
+            .overlay {
+                if cam.isRecording {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color(red: 1, green: 0.1, blue: 0.1), lineWidth: 5)
+                        .allowsHitTesting(false).transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: cam.isRecording)
             .overlay(alignment: .top) {
                 if cam.mode == .video {
                     Text(String(format: cam.isRecording ? "● %02d:%02d" : "%02d:%02d", cam.recordSeconds / 60, cam.recordSeconds % 60))
                         .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(cam.isRecording ? .red : .white)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
-                        .padding(.top, 12)
+                        .turned(cam.uiAngle)
+                        .padding(.top, abs(cam.uiAngle) == 90 ? 44 : 14)
                 }
             }
         }
@@ -325,6 +366,7 @@ struct CameraView: View {
                         Text("색온도")
                     }
                     .foregroundStyle(cam.colorMatched ? accent : Color.white)
+                    .turned(cam.uiAngle)
                     .frame(width: 84, height: 56)
                 }
                 .accessibilityLabel("색온도 0 으로")
@@ -337,6 +379,7 @@ struct CameraView: View {
                     Text("EV")
                 }
                 .foregroundStyle(cam.exposureBias == 0 ? Color.white : accent)
+                .turned(cam.uiAngle)
                 .frame(width: 84, height: 56)
             }
             .accessibilityLabel("노출 보정 0 으로")
@@ -348,6 +391,7 @@ struct CameraView: View {
             Button { openDrawer(.filter) } label: {
                 Text(app.settings.lutName).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
                     .frame(width: 84, height: 56)
+                    .turned(cam.uiAngle)
             }
         }
         .font(.system(size: 15, weight: .semibold))
@@ -388,6 +432,7 @@ struct CameraView: View {
                 if cam.processing > 0 { ProgressView().tint(.white) }
             }
             .frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 14))
+            .turned(cam.uiAngle)
         }
         .accessibilityLabel("방금 찍은 사진 편집")
     }
@@ -415,6 +460,7 @@ struct CameraView: View {
                 }
             }
             .foregroundStyle(.white)
+            .turned(cam.uiAngle)
             .frame(height: 58)
         }
         .disabled(cam.lenses.isEmpty)
@@ -425,7 +471,7 @@ struct CameraView: View {
     private var actionPill: some View {
         HStack(spacing: 0) {
             if let lock {
-                Button { lock.openApp() } label: { Image(systemName: "arrow.up.forward.app").frame(width: 54, height: 56) }
+                Button { lock.openApp() } label: { Image(systemName: "arrow.up.forward.app").turned(cam.uiAngle).frame(width: 54, height: 56) }
                     .accessibilityLabel("앱 열기")
             } else {
                 // photoLibrary 를 주면 원본 사진 ID 가 같이 와서 '원본에 덮어쓰기' 가 됨
@@ -433,12 +479,13 @@ struct CameraView: View {
                     Group {
                         if loadingPick { ProgressView().tint(.white) } else { Image(systemName: "photo.on.rectangle") }
                     }
+                    .turned(cam.uiAngle)
                     .frame(width: 54, height: 56)
                 }
                 .accessibilityLabel("앨범에서 열기")
             }
             Button { cam.switchCamera() } label: {
-                Image(systemName: "arrow.triangle.2.circlepath").frame(width: 54, height: 56)
+                Image(systemName: "arrow.triangle.2.circlepath").turned(cam.uiAngle).frame(width: 54, height: 56)
             }
             .disabled(cam.isRecording)
             .accessibilityLabel("전면 · 후면 전환")
@@ -447,6 +494,13 @@ struct CameraView: View {
         .foregroundStyle(.white)
         .background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.09)))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.14), lineWidth: 1))
+    }
+}
+
+private extension View {
+    /// 폰을 가로로 들면 아이콘 · 글자만 그 방향으로 돌림 (자리는 그대로)
+    func turned(_ degrees: Double) -> some View {
+        rotationEffect(.degrees(degrees)).animation(.easeInOut(duration: 0.25), value: degrees)
     }
 }
 

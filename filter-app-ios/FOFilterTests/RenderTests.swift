@@ -221,5 +221,18 @@ final class RenderTests: XCTestCase {
         try await settle(dimmed, "강도 60%")
         XCTAssertEqual(app.grade.grain, 0.37)
     }
+
+    func testVideoSpecBitrateAndOldSavedValue() throws {
+        var v = VideoSpec()
+        // 기본값은 전과 같은 1080p 30 H.264 · 약 17 Mbps
+        XCTAssertEqual(v.bitrate(width: 1920, height: 1080), 1920 * 1080 * 8, accuracy: 200_000)
+        XCTAssertEqual(v.mbps, 17)
+        v.codec = .hevc
+        XCTAssertLessThan(v.bitrate(width: 1920, height: 1080), 1920 * 1080 * 8)
+        v.codec = .h264; v.res = .uhd; v.fps = 60; v.quality = .high
+        XCTAssertGreaterThan(v.mbps, 200)
+        // 값이 빠진 옛 저장본도 읽힘
+        let old = try JSONDecoder().decode(VideoSpec.self, from: Data(#"{"res":"4K","fps":24,"codec":"HEVC","quality":"LOW","stabilize":true}"#.utf8))
+        XCTAssertEqual(old.res, .uhd); XCTAssertEqual(old.fps, 24); XCTAssertTrue(old.stabilize)
+    }
 }
-#endif
