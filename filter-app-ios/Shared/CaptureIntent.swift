@@ -23,7 +23,7 @@ struct FOFilterCaptureIntent: CameraCaptureIntent {
 
 /// 잠금화면 카메라로 쓸 때: 사진은 사진 앱 대신 잠금화면 보관함으로, 앨범·편집은 앱을 열어서
 struct CameraLockMode {
-    static let openActivity = "kr.co.jnkcorp.fofilter.open"
+    static let openActivity = "com.youngfof.fofilter.open"
     let save: (Data) async throws -> Void
     let openApp: () -> Void
 }

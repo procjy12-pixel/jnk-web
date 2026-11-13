@@ -12,7 +12,7 @@ struct FOFilterControlsBundle: WidgetBundle {
 
 struct OpenCameraControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "kr.co.jnkcorp.fofilter.camera") {
+        StaticControlConfiguration(kind: "com.youngfof.fofilter.camera") {
             // 카메라 동작이라 잠겨 있으면 잠금화면 카메라가 잠금 해제 없이 바로 뜸
             ControlWidgetButton(action: FOFilterCaptureIntent()) {
                 Label("FOFilter", systemImage: "camera.filters")

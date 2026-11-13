@@ -185,7 +185,7 @@ enum PhotoSaver {
         let asset = try await editableAsset(assetID)
         let input = try await editingInput(asset)
         let output = PHContentEditingOutput(contentEditingInput: input)
-        output.adjustmentData = PHAdjustmentData(formatIdentifier: "kr.co.jnkcorp.fofilter", formatVersion: "1.0",
+        output.adjustmentData = PHAdjustmentData(formatIdentifier: "com.youngfof.fofilter", formatVersion: "1.0",
                                                  data: (try? JSONEncoder().encode(settings)) ?? Data())
         if let imageData {
             let url: URL
