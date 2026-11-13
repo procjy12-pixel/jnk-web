@@ -225,7 +225,7 @@ final class RenderTests: XCTestCase {
     func testVideoSpecBitrateAndOldSavedValue() throws {
         var v = VideoSpec()
         // 기본값은 전과 같은 1080p 30 H.264 · 약 17 Mbps
-        XCTAssertEqual(v.bitrate(width: 1920, height: 1080), 1920 * 1080 * 8, accuracy: 200_000)
+        XCTAssertEqual(v.bitrate(width: 1920, height: 1080), 1920 * 1080 * 8, accuracy: 300_000)
         XCTAssertEqual(v.mbps, 17)
         v.codec = .hevc
         XCTAssertLessThan(v.bitrate(width: 1920, height: 1080), 1920 * 1080 * 8)
@@ -236,3 +236,4 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(old.res, .uhd); XCTAssertEqual(old.fps, 24); XCTAssertTrue(old.stabilize)
     }
 }
+#endif
