@@ -1,3 +1,4 @@
+import AVKit
 import CoreImage
 import Metal
 import QuartzCore
@@ -63,6 +64,14 @@ struct CameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewMetalView {
         let v = PreviewMetalView(frame: .zero)
         camera.attach(preview: v)
+        // 볼륨 버튼 · 카메라 컨트롤(오른쪽 버튼)을 누르면 셔터. 눌렀다 뗄 때 한 번만 찍음
+        if #available(iOS 17.2, *) {
+            let shoot = AVCaptureEventInteraction { [weak camera] event in
+                if event.phase == .ended { camera?.hardwareShutter() }
+            }
+            shoot.isEnabled = true
+            v.addInteraction(shoot)
+        }
         return v
     }
 

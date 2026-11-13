@@ -26,7 +26,22 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var exposureRange: ClosedRange<Float> = -2...2
     @Published var message: String?
     /// 색 맞추기(이중합치) 켜짐 · 지금 색이 맞았는지
-    @Published var colorMatch = false { didSet { lock.lock(); matchOn = colorMatch; matchHave = false; lock.unlock(); if !colorMatch { colorMatched = false } } }
+    /// 색 맞추기(이중합치). 처음부터 켜져 있고, 끄면 꺼진 채로 기억함
+    @Published var colorMatch = CameraController.savedColorMatch {
+        didSet {
+            syncMatch()
+            UserDefaults.standard.set(colorMatch, forKey: Self.colorMatchKey)
+        }
+    }
+    /// 색 맞추기는 사진 모드에서만 (영상에선 눈금자가 노출이라 겹쳐 쓰지 않음)
+    var matchActive: Bool { colorMatch && mode == .photo }
+    private func syncMatch() {
+        let on = matchActive
+        lock.lock(); matchOn = on; matchHave = false; lock.unlock()
+        if !on { colorMatched = false }
+    }
+    static let colorMatchKey = "camera.colorMatch"
+    static var savedColorMatch: Bool { UserDefaults.standard.object(forKey: colorMatchKey) as? Bool ?? true }
     @Published private(set) var colorMatched = false
 
     /// 마지막에 찍은 원본 (편집 화면에서 다시 손볼 때)
@@ -63,7 +78,7 @@ final class CameraController: NSObject, ObservableObject {
     private var frameIndex = 0
     private var frameSize: CGSize = .zero   // 세로로 돌린 카메라 프레임 크기
     // 색 맞추기: matchOn 은 lock 으로, 나머지는 카메라 스레드에서만
-    private var matchOn = false
+    private var matchOn = CameraController.savedColorMatch
     private var matchHave = false
     private var matchTarget: Float = 0
     private var matchWasHit = false
@@ -222,6 +237,7 @@ final class CameraController: NSObject, ObservableObject {
     func setMode(_ m: Mode) {
         guard m != mode, !isRecording else { return }
         mode = m
+        syncMatch()
         if m == .video {
             AVCaptureDevice.requestAccess(for: .audio) { ok in self.reconfigure(audio: ok) }
         } else {
@@ -412,6 +428,15 @@ final class CameraController: NSObject, ObservableObject {
 
     func toggleRecording() { isRecording ? stopRecording() : startRecording() }
 
+    /// 볼륨 버튼 · 카메라 컨트롤로 누른 셔터. 화면 셔터와 같은 일을 하되, 카메라가 돌고 있을 때만
+    /// (편집 화면이 덮여 있거나 권한이 없으면 아무 일도 안 함)
+    func hardwareShutter() {
+        DispatchQueue.main.async {
+            guard self.authorized == true, self.session.isRunning else { return }
+            if self.mode == .video { self.toggleRecording() } else { self.capturePhoto() }
+        }
+    }
+
     private func startRecording() {
         let (s, _, _, o) = snapshot()
         isRecording = true
@@ -543,7 +568,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
             if hit != matchWasHit {
                 matchWasHit = hit
                 DispatchQueue.main.async {
-                    guard self.colorMatch else { return }
+                    guard self.matchActive else { return }
                     self.colorMatched = hit
                     if hit { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
                 }

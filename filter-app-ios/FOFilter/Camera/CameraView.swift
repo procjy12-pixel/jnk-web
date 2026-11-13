@@ -53,7 +53,7 @@ struct CameraView: View {
                    let v = try? JSONDecoder().decode(Settings.self, from: j) { app.settings = v }
                 if let t = env["SHOT_TAB"], let tab = DrawerTab(rawValue: t) { drawerOpen = true; drawerTab = tab }
                 else if env["SHOT_IMAGE"] != nil { drawerOpen = false }
-                if env["SHOT_MATCH"] != nil { cam.colorMatch = true }
+                if env["SHOT_IMAGE"] != nil { cam.colorMatch = env["SHOT_MATCH"] != nil }
             }
             #endif
         }
@@ -142,7 +142,7 @@ struct CameraView: View {
                         Text("앨범에서 사진·영상을 불러와 편집할 수는 있어요").font(.footnote).foregroundStyle(.gray)
                     }
                 }
-                if cam.colorMatch {
+                if cam.matchActive {
                     Text(cam.colorMatched ? "색이 맞았어요" : "아래 눈금자로 겹친 색을 하나로")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(cam.colorMatched ? Color.black : Color.white)
@@ -317,7 +317,7 @@ struct CameraView: View {
     /// 왼쪽 노출 값(누르면 0) · 가운데 눈금자 · 오른쪽 지금 LUT (누르면 서랍의 필터)
     private var exposureRow: some View {
         HStack(spacing: 0) {
-            if cam.colorMatch {
+            if cam.matchActive {
                 // 색 맞추기 중에는 눈금자가 색온도
                 Button { app.settings.adjust.temperature = 0 } label: {
                     VStack(spacing: 1) {
