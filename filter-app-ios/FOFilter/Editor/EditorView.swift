@@ -53,7 +53,7 @@ struct EditorView: View {
         }
         .sheet(item: $share) { ActivityView(items: [$0.url]) }
         .alert("LUT 이름", isPresented: $askName) {
-            TextField("예: 우리집 라이카", text: $newName)
+            TextField("예: 우리집 필름", text: $newName)
             Button("저장") { model.saveAsLut(name: newName); category = .mine }
             Button("취소", role: .cancel) {}
         } message: { Text("지금 LUT · 강도 · 보정을 LUT 하나로 저장해요") }

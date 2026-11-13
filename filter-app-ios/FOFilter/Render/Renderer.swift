@@ -233,6 +233,43 @@ final class Renderer {
         return buf
     }
 
+    // MARK: 색 맞추기 (이중합치)
+
+    /// 레인지파인더의 이중합치를 색으로: 화면 가운데 네모 안에 색이 물든 상이 옆으로 어긋나 겹쳐 보이고,
+    /// `error`(지금 색온도 − 장면에 맞는 색온도) 가 0 에 가까워질수록 한 상으로 합쳐집니다.
+    /// 따뜻하게 치우치면 주황 상이 오른쪽으로, 차갑게 치우치면 파란 상이 왼쪽으로. 미리보기에만 그리고 사진엔 안 찍힙니다.
+    func colorMatchPatch(_ image: CIImage, error e: Float) -> CIImage {
+        let E = image.extent
+        guard E.width > 0, E.height > 0, !E.isInfinite else { return image }
+        let pw = (E.width * 0.30).rounded(), ph = (pw * 0.62).rounded()
+        let rect = CGRect(x: (E.midX - pw / 2).rounded(), y: (E.midY - ph / 2).rounded(), width: pw, height: ph)
+        let patch = image.cropped(to: rect)
+        let opaque = CIVector(x: 0, y: 0, z: 0, w: 1)
+        // 네모 자리는 살짝 밝게 (파인더의 밝은 창)
+        let base = patch.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 1.06, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 1.06, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 1.06, w: 0), "inputAVector": opaque])
+        let mag = CGFloat(min(abs(e), 1.2))
+        let warm: CGFloat = e >= 0 ? 1 : -1
+        let ghost = patch
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1.06 * (1 + 0.55 * mag * warm), y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 1.06, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 1.06 * (1 - 0.55 * mag * warm), w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.5)])
+            .transformed(by: CGAffineTransform(translationX: (warm * mag * pw * 0.14).rounded(), y: 0))
+            .cropped(to: rect)
+        var out = ghost.composited(over: base).composited(over: image)
+        // 네모 테두리
+        let t = max(2, (E.width / 500).rounded())
+        let line = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 0.75))
+        for r in [CGRect(x: rect.minX, y: rect.minY, width: pw, height: t), CGRect(x: rect.minX, y: rect.maxY - t, width: pw, height: t),
+                  CGRect(x: rect.minX, y: rect.minY, width: t, height: ph), CGRect(x: rect.maxX - t, y: rect.minY, width: t, height: ph)] {
+            out = line.cropped(to: r).composited(over: out)
+        }
+        return out.cropped(to: E)
+    }
+
     // MARK: 미리보기 (Metal)
 
     /// 화면 크기 `size` 안에 비율 유지해 가운데 그립니다. 반환: 그려진 영역 (픽셀, 위쪽 원점).

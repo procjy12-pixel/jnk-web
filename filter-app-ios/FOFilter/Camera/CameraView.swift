@@ -90,6 +90,14 @@ struct CameraView: View {
                 }
                 .accessibilityLabel("플래시")
             }
+            if cam.mode == .photo {
+                Button { cam.colorMatch.toggle() } label: {
+                    Image(systemName: "rectangle.center.inset.filled")
+                        .foregroundStyle(cam.colorMatch ? accent : Color.white)
+                        .frame(width: 40, height: 40, alignment: .leading)
+                }
+                .accessibilityLabel("색 맞추기")
+            }
             Spacer()
             if lock == nil {
                 // 켜진 쪽이 밝게
@@ -122,6 +130,15 @@ struct CameraView: View {
                             .buttonStyle(.borderedProminent).tint(accent)
                         Text("앨범에서 사진·영상을 불러와 편집할 수는 있어요").font(.footnote).foregroundStyle(.gray)
                     }
+                }
+                if cam.colorMatch {
+                    Text(cam.colorMatched ? "색이 맞았어요" : "아래 눈금자로 겹친 색을 하나로")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(cam.colorMatched ? Color.black : Color.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(cam.colorMatched ? accent : Color.black.opacity(0.45)))
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 14)
+                        .allowsHitTesting(false)
                 }
                 if let p = focusPoint {
                     RoundedRectangle(cornerRadius: 4).stroke(accent, lineWidth: 1.5).frame(width: 64, height: 64).position(p)
@@ -289,6 +306,20 @@ struct CameraView: View {
     /// 왼쪽 노출 값(누르면 0) · 가운데 눈금자 · 오른쪽 지금 LUT (누르면 서랍의 필터)
     private var exposureRow: some View {
         HStack(spacing: 0) {
+            if cam.colorMatch {
+                // 색 맞추기 중에는 눈금자가 색온도
+                Button { app.settings.adjust.temperature = 0 } label: {
+                    VStack(spacing: 1) {
+                        Text(String(format: "%+.1f", app.settings.adjust.temperature)).monospacedDigit()
+                        Text("색온도")
+                    }
+                    .foregroundStyle(cam.colorMatched ? accent : Color.white)
+                    .frame(width: 84, height: 56)
+                }
+                .accessibilityLabel("색온도 0 으로")
+                ExposureRuler(value: $app.settings.adjust.temperature, range: -1...1, numbers: false)
+                    .frame(height: 40).padding(.horizontal, 26)
+            } else {
             Button { cam.setExposureBias(0) } label: {
                 VStack(spacing: 1) {
                     Text(String(format: "%+.1f", cam.exposureBias)).monospacedDigit()
@@ -302,6 +333,7 @@ struct CameraView: View {
             ExposureRuler(value: Binding(get: { cam.exposureBias }, set: { cam.setExposureBias($0) }),
                           range: max(-2, cam.exposureRange.lowerBound)...min(2, cam.exposureRange.upperBound))
                 .frame(height: 40).padding(.horizontal, 26)
+            }
             Button { openDrawer(.filter) } label: {
                 Text(app.settings.lutName).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
                     .frame(width: 84, height: 56)
@@ -456,6 +488,8 @@ struct ShutterButton: View {
 struct ExposureRuler: View {
     @Binding var value: Float
     let range: ClosedRange<Float>
+    /// 눈금 위 숫자 (색온도처럼 ±1 범위에서는 끔)
+    var numbers = true
     @State private var start: Float?
 
     var body: some View {
@@ -470,7 +504,7 @@ struct ExposureRuler: View {
                     Rectangle().fill(Color.white.opacity(major ? 0.75 : 0.3))
                         .frame(width: 1, height: major ? 13 : 9)
                         .position(x: x(v), y: h - 9)
-                    if major {
+                    if major && numbers {
                         Text(abs(v) < 0.05 ? "0" : String(format: "%+.0f", v))
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Color.white.opacity(abs(v - value) < 0.5 ? 1 : 0.4))

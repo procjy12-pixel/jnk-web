@@ -2,7 +2,7 @@ import Foundation
 
 /// LUT 분류 (안드로이드판과 같음)
 enum LutCategory: String, CaseIterable, Codable {
-    case basic = "기본", leica = "라이카", ricoh = "리코", mine = "내 LUT"
+    case basic = "기본", leica = "클래식", ricoh = "시네마", mine = "내 LUT"
 }
 
 /// 직접 만든 룩 (틸앤오렌지 · 리코 시네마 옐로우). 색 변환만 정의하고 LUT 로 구워서 씁니다.
@@ -37,10 +37,10 @@ struct Preset {
 
 enum Presets {
     static let all: [Preset] = [
-        Preset(path: "leica/leica_teal", name: "라이카 틸", sub: "Leica Teal", category: .leica, grain: 0, vignette: 0.36),
-        Preset(path: "leica/leica_silver", name: "라이카 실버", sub: "Leica Silver", category: .leica, grain: 0, vignette: 0.34),
-        Preset(path: "leica/leica_contemporary", name: "라이카 컨템퍼러리", sub: "Leica Contemporary · CNT", category: .leica, grain: 0, vignette: 0.27),
-        Preset(path: "leica/leica_classic", name: "라이카 클래식", sub: "Leica Classic · CLS", category: .leica, grain: 0, vignette: 0.25),
+        Preset(path: "leica/leica_teal", name: "딥 틸", sub: "Deep Teal", category: .leica, grain: 0, vignette: 0.36),
+        Preset(path: "leica/leica_silver", name: "모노 실버", sub: "Mono Silver", category: .leica, grain: 0, vignette: 0.34),
+        Preset(path: "leica/leica_contemporary", name: "컨템퍼러리", sub: "Contemporary", category: .leica, grain: 0, vignette: 0.27),
+        Preset(path: "leica/leica_classic", name: "클래식", sub: "Classic", category: .leica, grain: 0, vignette: 0.25),
     ]
 }
 

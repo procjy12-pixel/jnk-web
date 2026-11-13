@@ -96,6 +96,25 @@ final class RenderTests: XCTestCase {
         }
     }
 
+    func testColorMatchPatchSplitsOnlyInsideCenterBox() {
+        let img = solid(CIColor(red: 0.5, green: 0.5, blue: 0.5), 400, 600)
+        let center = CGRect(x: 190, y: 290, width: 20, height: 20), corner = CGRect(x: 0, y: 0, width: 20, height: 20)
+        let before = mean(r.rgbaPixels(img.cropped(to: center)))
+        // 맞았을 때: 색 치우침 없음 (네모는 살짝 밝기만)
+        let hit = mean(r.rgbaPixels(r.colorMatchPatch(img, error: 0).cropped(to: center)))
+        XCTAssertEqual(hit.x, hit.z, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(hit.x, before.x)
+        // 따뜻하게 치우침: 네모 안은 붉은 쪽, 차갑게 치우침: 파란 쪽
+        let warm = r.colorMatchPatch(img, error: 0.8), cool = r.colorMatchPatch(img, error: -0.8)
+        let w = mean(r.rgbaPixels(warm.cropped(to: center))), c = mean(r.rgbaPixels(cool.cropped(to: center)))
+        XCTAssertGreaterThan(w.x, w.z + 10, "\(w)")
+        XCTAssertGreaterThan(c.z, c.x + 10, "\(c)")
+        // 네모 밖은 그대로, 크기도 그대로
+        let far = mean(r.rgbaPixels(warm.cropped(to: corner)))
+        XCTAssertEqual(far.x, before.x, accuracy: 1); XCTAssertEqual(far.z, before.z, accuracy: 1)
+        XCTAssertEqual(warm.extent, img.extent)
+    }
+
     func testGrainKeepsMeanAddsNoise() {
         let img = solid(CIColor(red: 0.5, green: 0.5, blue: 0.5), 120, 120)
         let px = r.rgbaPixels(r.apply(img, PreparedGrade(lut: nil, grain: 1, vignette: 0)))

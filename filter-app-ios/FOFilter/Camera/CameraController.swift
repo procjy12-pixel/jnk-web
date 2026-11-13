@@ -25,6 +25,9 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var exposureBias: Float = 0
     @Published private(set) var exposureRange: ClosedRange<Float> = -2...2
     @Published var message: String?
+    /// 색 맞추기(이중합치) 켜짐 · 지금 색이 맞았는지
+    @Published var colorMatch = false { didSet { lock.lock(); matchOn = colorMatch; matchHave = false; lock.unlock(); if !colorMatch { colorMatched = false } } }
+    @Published private(set) var colorMatched = false
 
     /// 마지막에 찍은 원본 (편집 화면에서 다시 손볼 때)
     private(set) var lastOriginal: CIImage?
@@ -56,6 +59,13 @@ final class CameraController: NSObject, ObservableObject {
     private weak var preview: PreviewMetalView?
     private var frameIndex = 0
     private var frameSize: CGSize = .zero   // 세로로 돌린 카메라 프레임 크기
+    // 색 맞추기: matchOn 은 lock 으로, 나머지는 카메라 스레드에서만
+    private var matchOn = false
+    private var matchHave = false
+    private var matchTarget: Float = 0
+    private var matchWasHit = false
+    /// 이 안으로 들어오면 맞은 것 (눈금자가 0.1 단위)
+    static let matchTolerance: Float = 0.08
 
     // 녹화 (videoQueue 에서만)
     private var wantRecord = false
@@ -494,7 +504,28 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
 
         lock.lock(); let view = preview; lock.unlock()
         // 미리보기: 보이는 그대로 찍히게 프레임·색·워터마크까지
-        view?.display(r.process(base, settings: s, grade: g, watermark: wm, seed: frameIndex))
+        var shown = r.process(base, settings: s, grade: g, watermark: wm, seed: frameIndex)
+        lock.lock(); let matching = matchOn; if !matching { matchHave = false }; let have = matchHave; lock.unlock()
+        if matching {
+            // 장면에 맞는 색온도를 가끔 다시 잼 (회색 세계 가정 · 색 입히기 전 프레임에서), 튀지 않게 천천히 따라감
+            if !have || frameIndex % 12 == 0 {
+                let t = AutoFix.whiteBalance(rgba: r.rgbaPixels(base, maxSide: 48)).temperature
+                matchTarget = have ? matchTarget * 0.8 + t * 0.2 : t
+                lock.lock(); matchHave = true; lock.unlock()
+            }
+            let err = s.adjust.temperature - matchTarget
+            shown = r.colorMatchPatch(shown, error: err)
+            let hit = abs(err) < Self.matchTolerance
+            if hit != matchWasHit {
+                matchWasHit = hit
+                DispatchQueue.main.async {
+                    guard self.colorMatch else { return }
+                    self.colorMatched = hit
+                    if hit { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+                }
+            }
+        } else { matchWasHit = false }
+        view?.display(shown)
     }
 }
 
