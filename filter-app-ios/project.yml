@@ -81,7 +81,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
   FOFilterLockCamera:
-    type: app-extension
+    type: extensionkit-extension
     platform: iOS
     deploymentTarget: "18.0"
     sources:
@@ -103,8 +103,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: 잠금화면에서 필터를 입힌 화면을 보면서 사진을 찍기 위해 카메라를 씁니다.
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.securecapture
+        EXAppExtensionAttributes:
+          EXExtensionPointIdentifier: com.apple.securecapture
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.filter.lockcamera
