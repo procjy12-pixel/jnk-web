@@ -7,6 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: RMADZLZ5UC
     MARKETING_VERSION: "1.4"
     CURRENT_PROJECT_VERSION: "1"
 targets:
@@ -41,10 +42,10 @@ targets:
         NSMicrophoneUsageDescription: 영상을 찍을 때 소리를 함께 녹음합니다.
         NSPhotoLibraryAddUsageDescription: 필터를 입힌 사진·영상을 사진 앱에 저장합니다.
         NSPhotoLibraryUsageDescription: ‘원본에 덮어쓰기’ 를 고르면 사진 앱의 원본을 편집본으로 바꿉니다 (사진 앱에서 되돌릴 수 있어요).
-        NSUserActivityTypes: [com.youngfof.fofilter.open]
+        NSUserActivityTypes: [com.youngfof.filter.open]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.fofilter
+        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.filter
         PRODUCT_NAME: FOFilter
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -74,7 +75,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.fofilter.controls
+        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.filter.controls
         PRODUCT_NAME: FOFilterControls
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
@@ -106,7 +107,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.securecapture
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.fofilter.lockcamera
+        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.filter.lockcamera
         PRODUCT_NAME: FOFilterLockCamera
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
@@ -120,7 +121,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.fofilter.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.youngfof.filter.tests
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/FOFilter.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/FOFilter
         BUNDLE_LOADER: $(TEST_HOST)
 schemes:
