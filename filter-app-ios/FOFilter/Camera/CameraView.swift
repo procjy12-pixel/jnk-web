@@ -23,6 +23,10 @@ struct CameraView: View {
     /// 서랍(필터 · 효과 · 보정)을 열어 뒀는지. 다음에 켜도 그대로
     @AppStorage("camera.drawerOpen") private var drawerOpen = false
     @State private var drawerTab: DrawerTab = .filter
+    /// 눈금자로 만지고 있는 수동 값 (없으면 눈금자는 EV · 색온도)
+    @State private var manual: ManualParam?
+
+    private enum ManualParam { case shutter, iso, wb }
 
     private enum DrawerTab: String, CaseIterable { case filter = "필터", effect = "효과", adjust = "보정" }
 
@@ -81,6 +85,7 @@ struct CameraView: View {
             topBar
             preview
             drawer
+            manualRow
             exposureRow
             bottomBar
         }
@@ -353,12 +358,68 @@ struct CameraView: View {
         }
     }
 
+    // MARK: 수동 줄
+
+    /// 셔터 · ISO · 화이트밸런스. 누르면 아래 눈금자가 그 값이 되고, 눈금자를 끌면 수동(주황)
+    private var manualRow: some View {
+        HStack(spacing: 6) {
+            manualChip(.shutter, "S", Manual.shutterLabel(cam.shutter), set: cam.manualExposure)
+            manualChip(.iso, "ISO", "\(Int(cam.iso.rounded()))", set: cam.manualExposure)
+            manualChip(.wb, "WB", "\(Int(cam.kelvin))K", set: cam.manualWB)
+        }
+        .padding(.horizontal, 14).padding(.top, 8)
+    }
+
+    private func manualChip(_ p: ManualParam, _ name: String, _ value: String, set: Bool) -> some View {
+        Button { manual = manual == p ? nil : p } label: {
+            HStack(spacing: 5) {
+                Text(name).foregroundStyle(Color.white.opacity(0.55))
+                Text(value).monospacedDigit().foregroundStyle(set ? accent : Color.white)
+                if !set { Text("A").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.white.opacity(0.45)) }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .frame(maxWidth: .infinity).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(manual == p ? 0.22 : 0.08)))
+        }
+        .accessibilityLabel(name == "S" ? "셔터" : (name == "WB" ? "화이트밸런스" : "ISO"))
+        .accessibilityValue(set ? value : "자동 \(value)")
+    }
+
+    /// 왼쪽: 지금 값 (누르면 자동으로) · 가운데: 눈금자
+    @ViewBuilder private func manualControl(_ p: ManualParam) -> some View {
+        let set = p == .wb ? cam.manualWB : cam.manualExposure
+        Button { if p == .wb { cam.autoWB() } else { cam.autoExposure() } } label: {
+            VStack(spacing: 1) {
+                Text(set ? "AUTO" : "자동").monospacedDigit()
+                Text(p == .shutter ? "셔터" : (p == .iso ? "ISO" : "WB"))
+            }
+            .foregroundStyle(set ? accent : Color.white.opacity(0.5))
+            .turned(cam.uiAngle)
+            .frame(width: 84, height: 56)
+        }
+        .disabled(!set)
+        .accessibilityLabel("자동으로")
+        switch p {
+        case .shutter:
+            StepRuler(index: Binding(get: { Manual.nearest(cam.shutterSteps, cam.shutter) }, set: { cam.setShutter(cam.shutterSteps[$0]) }),
+                      count: cam.shutterSteps.count).frame(height: 40).padding(.horizontal, 26)
+        case .iso:
+            StepRuler(index: Binding(get: { Manual.nearest(cam.isoSteps, cam.iso) }, set: { cam.setISO(cam.isoSteps[$0]) }),
+                      count: cam.isoSteps.count).frame(height: 40).padding(.horizontal, 26)
+        case .wb:
+            StepRuler(index: Binding(get: { Manual.nearest(Manual.kelvins, cam.kelvin) }, set: { cam.setKelvin(Manual.kelvins[$0]) }),
+                      count: Manual.kelvins.count, major: 5).frame(height: 40).padding(.horizontal, 26)
+        }
+    }
+
     // MARK: 노출 줄
 
     /// 왼쪽 노출 값(누르면 0) · 가운데 눈금자 · 오른쪽 지금 LUT (누르면 서랍의 필터)
     private var exposureRow: some View {
         HStack(spacing: 0) {
-            if cam.matchActive {
+            if let p = manual {
+                manualControl(p)
+            } else if cam.matchActive {
                 // 색 맞추기 중에는 눈금자가 색온도
                 Button { app.settings.adjust.temperature = 0 } label: {
                     VStack(spacing: 1) {
@@ -591,6 +652,39 @@ struct ExposureRuler: View {
         }
         .accessibilityLabel("노출 보정")
         .accessibilityValue(String(format: "%+.1f", value))
+    }
+}
+
+/// 정해진 눈금(셔터 · ISO · 색온도) 사이를 끌어서 고르는 눈금자
+struct StepRuler: View {
+    @Binding var index: Int
+    let count: Int
+    var major = 3
+    @State private var start: Int?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let n = max(count - 1, 1)
+            let x = { (i: Int) -> CGFloat in CGFloat(min(max(i, 0), n)) / CGFloat(n) * w }
+            ZStack {
+                ForEach(0..<max(count, 1), id: \.self) { i in
+                    Rectangle().fill(Color.white.opacity(i % major == 0 ? 0.75 : 0.3))
+                        .frame(width: 1, height: i % major == 0 ? 13 : 9)
+                        .position(x: x(i), y: h - 9)
+                }
+                Rectangle().fill(accent).frame(width: 3, height: 18).position(x: x(index), y: h - 9)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 4)
+                .onChanged { g in
+                    if start == nil { start = index }
+                    let i = min(max((start ?? 0) + Int((g.translation.width / max(w, 1) * CGFloat(n)).rounded()), 0), n)
+                    if i != index { index = i }
+                }
+                .onEnded { _ in start = nil })
+        }
+        .accessibilityLabel("수동 값")
     }
 }
 

@@ -25,6 +25,16 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var exposureBias: Float = 0
     @Published private(set) var exposureRange: ClosedRange<Float> = -2...2
     @Published var message: String?
+    /// 수동 노출(셔터 · ISO). iOS 는 둘을 같이 잠가서, 하나를 만지면 다른 하나도 그 값에 멈춤
+    @Published private(set) var manualExposure = false
+    @Published private(set) var manualWB = false
+    /// 지금 값 (자동이면 카메라가 고른 값을 따라감)
+    @Published private(set) var shutter: Double = 1.0 / 60
+    @Published private(set) var iso: Float = 100
+    @Published private(set) var kelvin: Float = 5600
+    @Published private(set) var shutterSteps = Manual.shutters(shortest: 1.0 / 8000, longest: 1.0 / 8)
+    @Published private(set) var isoSteps = Manual.isos(min: 25, max: 3200)
+    private var meter: Timer?
     /// 영상 설정. 영상 모드에서 바꾸면 바로 카메라에 반영 (녹화 중엔 못 바꿈)
     @Published var video = VideoSpec.saved {
         didSet {
@@ -128,6 +138,9 @@ final class CameraController: NSObject, ObservableObject {
 
     func start() {
         startMotion()
+        if meter == nil {
+            meter = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.readMeter() }
+        }
         #if targetEnvironment(simulator)
         // 시뮬레이터엔 카메라가 없어서, 스토어 스크린샷을 찍을 때만 사진 한 장을 미리보기로 흘림
         if let p = ProcessInfo.processInfo.environment["SHOT_IMAGE"],
@@ -226,6 +239,7 @@ final class CameraController: NSObject, ObservableObject {
             dev.unlockForConfiguration()
         }
         let range = dev.minExposureTargetBias...dev.maxExposureTargetBias
+        refreshSteps()
         var combos = Set<String>()
         for r in VideoSpec.Res.allCases { for f in VideoSpec.fpsOptions where Self.format(dev, r, f) != nil { combos.insert(VideoSpec.combo(r, f)) } }
         let shown = buttons.count > 1 ? buttons : []
@@ -267,6 +281,8 @@ final class CameraController: NSObject, ObservableObject {
     private func reconfigure(audio: Bool) {
         let m = mode
         let spec = video
+        let exp = manualExposure ? (shutter, iso) : nil
+        let wb = manualWB ? kelvin : nil
         sessionQueue.async {
             self.session.beginConfiguration()
             if m == .photo {
@@ -294,6 +310,10 @@ final class CameraController: NSObject, ObservableObject {
             }
             self.configureConnections()
             self.session.commitConfiguration()
+            // 센서 형식이 바뀌면 되는 범위도 바뀌고 수동 값이 풀릴 수 있어 다시 넣음
+            self.refreshSteps()
+            if let exp { self.applyExposure(exp.0, exp.1) }
+            if let wb { self.applyKelvin(wb) }
         }
     }
 
@@ -353,6 +373,7 @@ final class CameraController: NSObject, ObservableObject {
         guard !isRecording else { return }
         let next: AVCaptureDevice.Position = position == .back ? .front : .back
         position = next
+        manualExposure = false; manualWB = false
         sessionQueue.async {
             self.session.beginConfiguration()
             self.setupVideoInput(next)
@@ -403,12 +424,13 @@ final class CameraController: NSObject, ObservableObject {
     func focus(at p: CGPoint) {
         // 센서는 가로(홈 버튼 오른쪽) 기준: 세로 화면 (u, v) → (v, 1 − u). 전면은 좌우가 뒤집혀 (v, u).
         let poi = position == .front ? CGPoint(x: p.y, y: p.x) : CGPoint(x: p.y, y: 1 - p.x)
+        let manual = manualExposure
         sessionQueue.async {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
             if d.isFocusPointOfInterestSupported, d.isFocusModeSupported(.autoFocus) {
                 d.focusPointOfInterest = poi; d.focusMode = .autoFocus
             }
-            if d.isExposurePointOfInterestSupported, d.isExposureModeSupported(.autoExpose) {
+            if !manual, d.isExposurePointOfInterestSupported, d.isExposureModeSupported(.autoExpose) {
                 d.exposurePointOfInterest = poi; d.exposureMode = .autoExpose
             }
             d.isSubjectAreaChangeMonitoringEnabled = true
@@ -422,6 +444,87 @@ final class CameraController: NSObject, ObservableObject {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
             d.setExposureTargetBias(min(max(v, d.minExposureTargetBias), d.maxExposureTargetBias), completionHandler: nil)
             d.unlockForConfiguration()
+        }
+    }
+
+    // MARK: 수동 셔터 · ISO · 화이트밸런스
+
+    func setShutter(_ s: Double) { shutter = s; manualExposure = true; let i = iso; sessionQueue.async { self.applyExposure(s, i) } }
+    func setISO(_ i: Float) { iso = i; manualExposure = true; let s = shutter; sessionQueue.async { self.applyExposure(s, i) } }
+
+    func autoExposure() {
+        manualExposure = false
+        let bias = exposureBias
+        sessionQueue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+            d.setExposureTargetBias(min(max(bias, d.minExposureTargetBias), d.maxExposureTargetBias), completionHandler: nil)
+            d.unlockForConfiguration()
+        }
+    }
+
+    func setKelvin(_ k: Float) { kelvin = k; manualWB = true; sessionQueue.async { self.applyKelvin(k) } }
+
+    func autoWB() {
+        manualWB = false
+        sessionQueue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { d.whiteBalanceMode = .continuousAutoWhiteBalance }
+            d.unlockForConfiguration()
+        }
+    }
+
+    /// 세션 큐에서. 영상은 한 프레임 시간보다 긴 셔터를 못 씀
+    private func exposureLimits(_ d: AVCaptureDevice) -> (shortest: Double, longest: Double) {
+        let f = d.activeFormat
+        var longest = f.maxExposureDuration.seconds
+        let frame = d.activeVideoMaxFrameDuration.seconds
+        if frame.isFinite, frame > 0 { longest = min(longest, frame) }
+        return (f.minExposureDuration.seconds, longest)
+    }
+
+    private func applyExposure(_ s: Double, _ i: Float) {
+        guard let d = device, d.isExposureModeSupported(.custom), (try? d.lockForConfiguration()) != nil else { return }
+        let lim = exposureLimits(d)
+        let dur = min(max(s, lim.shortest), lim.longest)
+        let v = min(max(i, d.activeFormat.minISO), d.activeFormat.maxISO)
+        d.setExposureModeCustom(duration: CMTime(seconds: dur, preferredTimescale: 1_000_000), iso: v, completionHandler: nil)
+        d.unlockForConfiguration()
+    }
+
+    private func applyKelvin(_ k: Float) {
+        guard let d = device, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, (try? d.lockForConfiguration()) != nil else { return }
+        var g = d.deviceWhiteBalanceGains(for: .init(temperature: k, tint: 0))
+        let top = d.maxWhiteBalanceGain
+        g.redGain = min(max(g.redGain, 1), top); g.greenGain = min(max(g.greenGain, 1), top); g.blueGain = min(max(g.blueGain, 1), top)
+        d.setWhiteBalanceModeLocked(with: g, completionHandler: nil)
+        d.unlockForConfiguration()
+    }
+
+    /// 세션 큐에서. 지금 센서 형식이 되는 셔터 · ISO 눈금
+    private func refreshSteps() {
+        guard let d = device else { return }
+        let lim = exposureLimits(d)
+        let s = Manual.shutters(shortest: lim.shortest, longest: lim.longest)
+        let i = Manual.isos(min: d.activeFormat.minISO, max: d.activeFormat.maxISO)
+        DispatchQueue.main.async { self.shutterSteps = s; self.isoSteps = i }
+    }
+
+    /// 자동일 때 카메라가 고른 값을 읽어 표시
+    private func readMeter() {
+        guard let d = device, session.isRunning else { return }
+        if !manualExposure {
+            let s = d.exposureDuration.seconds, i = d.iso
+            if s.isFinite, s > 0, abs(s - shutter) / shutter > 0.02 { shutter = s }
+            if abs(i - iso) >= 1 { iso = i }
+        }
+        if !manualWB {
+            var g = d.deviceWhiteBalanceGains
+            let top = d.maxWhiteBalanceGain
+            guard g.redGain > 0, top >= 1 else { return }
+            g.redGain = min(max(g.redGain, 1), top); g.greenGain = min(max(g.greenGain, 1), top); g.blueGain = min(max(g.blueGain, 1), top)
+            let k = (d.temperatureAndTintValues(for: g).temperature / 50).rounded() * 50
+            if k.isFinite, k != kelvin { kelvin = k }
         }
     }
 

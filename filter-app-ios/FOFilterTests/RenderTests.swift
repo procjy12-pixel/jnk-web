@@ -222,6 +222,20 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(app.grade.grain, 0.37)
     }
 
+    func testManualSteps() {
+        // 영상 30프레임이면 1/30 보다 긴 셔터는 눈금에 없음
+        let v = Manual.shutters(shortest: 1.0 / 8000, longest: 1.0 / 30)
+        XCTAssertEqual(v.first ?? 0, 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(v.last ?? 0, 1.0 / 8000, accuracy: 1e-9)
+        XCTAssertEqual(Manual.shutterLabel(1.0 / 60), "1/60")
+        XCTAssertEqual(Manual.isos(min: 50, max: 800).first, 50)
+        XCTAssertEqual(Manual.isos(min: 50, max: 800).last, 800)
+        XCTAssertEqual(Manual.isos(min: 33, max: 34), [33])
+        // 1/55 는 1/60 에 더 가깝고(로그), 5640K 는 5600K
+        XCTAssertEqual(v[Manual.nearest(v, 1.0 / 55)], 1.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(Manual.kelvins[Manual.nearest(Manual.kelvins, 5640)], 5600)
+    }
+
     func testVideoSpecBitrateAndOldSavedValue() throws {
         var v = VideoSpec()
         // 기본값은 전과 같은 1080p 30 H.264 · 약 17 Mbps
