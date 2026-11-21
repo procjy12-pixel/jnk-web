@@ -295,16 +295,17 @@
   /* ── 수량: 바(슬라이더) + 숫자 칸 ────────────────────────────
      2026-10-13 대표님: "진짜 본인들이 만들어야하는 사이즈 입력하게 해. 바 만들어서 스크롤하게."
      전에는 구간(200~499장)을 고르게 했습니다. 문의 메일에 구간만 찍혀서 실제로 몇 장인지 알 수 없었습니다.
-     이제 실제 수량을 받습니다. 주문 합계 300장부터입니다.
+     이제 실제 수량을 받습니다. 한 스타일 500장부터입니다.
+     2026-11-21 대표님: 단체티·단체복은 하지 않는다. 한 스타일 500장 이상 브랜드만 받는다(11-21 정정: 합계가 아니라 스타일별 500장).
+     바닥이 500장이 되면서 '국내와 비용이 비슷한 구간'(300~499)은 없어졌습니다.
 
      눈금은 구간마다 걸음이 다릅니다. 문의 대부분이 1,000장 아래라 그쪽을 촘촘하게 뒀습니다.
      바 한 칸으로 못 맞추는 수량(320장, 12,000장)은 숫자 칸에 직접 적습니다.
 
-     수량을 정하면 그 구간의 사실을 그 자리에서 말해 줍니다. 300~500 은 국내와 비용이 비슷합니다.
-     그걸 숨기지 않으면 잘못된 문의가 줄고, 불리한 말도 하는 곳이라는 인상이 남습니다. */
-  const 최소 = 300;
+     수량을 정하면 그 구간의 사실을 그 자리에서 말해 줍니다.
+     눈금 수가 바뀌면 index.html 의 range max(= 눈금 수 - 1)와 .amt__ticks 의 --x 도 같이 고쳐야 합니다. */
+  const 최소 = 500;
   const 눈금 = [];
-  for (let v = 300; v < 500; v += 10) 눈금.push(v);       //  300~ 490  10장씩
   for (let v = 500; v < 1000; v += 25) 눈금.push(v);      //  500~ 975  25장씩
   for (let v = 1000; v < 3000; v += 100) 눈금.push(v);    // 1000~2900 100장씩
   for (let v = 3000; v <= 10000; v += 500) 눈금.push(v);  // 3000~10000 500장씩
@@ -316,7 +317,7 @@
   const 기본메모 = 수량메모 ? 수량메모.innerHTML : '';
   const 기본띠 = 수량띠 ? 수량띠.textContent : '';
   const 눈금글 = $$('.amt__ticks span');
-  const 눈금시작 = [300, 500, 1000, 3000, 10000];
+  const 눈금시작 = [500, 1000, 3000, 10000];
 
   const 수량 = () => {
     const n = parseInt((수량칸 ? 수량칸.value : '').replace(/[^\d]/g, ''), 10);
@@ -327,13 +328,10 @@
   // [띠 모양, 띠 글자, 메모 모양, 메모]
   function 구간(n) {
     if (!n) return ['', 기본띠, '', 기본메모];
-    if (n < 최소) return ['is-on', '300장부터 받습니다', 'is-on',
-      '주문 합계 <b>300장</b>부터 받습니다. 한 스타일은 100장부터라, 세 가지를 100장씩 담으셔도 300장이 됩니다.'];
-    if (n < 500) return ['is-on', '국내 생산과 비용이 비슷', 'is-on',
-      '이 구간은 <b>국내 생산과 비용이 비슷합니다.</b> 급하시면 국내로 가셔도 됩니다. ' +
-      '그래도 저희가 나은 점은 품목을 잘게 나눌 수 있다는 것입니다.'];
+    if (n < 최소) return ['is-on', '500장부터 받습니다', 'is-on',
+      '<b>한 스타일 500장</b>부터 받습니다.'];
     if (n < 1000) return ['is-up', '운임 포함 20~30% 낮아집니다', 'is-up',
-      '여기서부터 운임까지 포함해 <b>국내보다 20~30% 낮아집니다.</b> 사양에 따라 폭은 달라집니다.'];
+      '운임까지 포함해 <b>국내 생산보다 20~30% 낮아집니다.</b> 사양에 따라 폭은 달라집니다.'];
     if (n < 3000) return ['is-up', '국내 납품 업체 중 최저가 수준', 'is-up',
       '<b>국내 납품 업체 중 최저가 수준</b>입니다.'];
     return ['is-up', '대량 · 최저가 수준', 'is-up',
@@ -343,7 +341,7 @@
   function 수량그리기() {
     if (!수량칸 || !수량바) return;
     const n = 수량();
-    // 숫자 칸 너비 — 글자 수만큼. 고정 폭이면 '300' 옆이 휑하고 '12,000' 은 잘립니다
+    // 숫자 칸 너비 — 글자 수만큼. 고정 폭이면 '500' 옆이 휑하고 '12,000' 은 잘립니다
     const 글 = 수량칸.value || 수량칸.placeholder || '0';
     const 쉼표 = (글.match(/,/g) || []).length;
     수량칸.style.width = Math.max(2.2, (글.length - 쉼표) * 0.95 + 쉼표 * 0.4 + 0.3) + 'ch';
@@ -367,7 +365,7 @@
   if (수량칸 && 수량바) {
     const 바에서 = () => { 수량칸.value = nf.format(눈금[Number(수량바.value)] || 최소); 수량그리기(); };
     수량바.addEventListener('input', 바에서);
-    // 맨 왼쪽(300장)에 둔 채로 누르기만 하면 값이 안 바뀌어 input 이 안 옵니다. 그 경우에도 300장으로 받습니다
+    // 맨 왼쪽(500장)에 둔 채로 누르기만 하면 값이 안 바뀌어 input 이 안 옵니다. 그 경우에도 500장으로 받습니다
     수량바.addEventListener('click', () => { if (!수량()) 바에서(); });
     수량바.addEventListener('keyup', (e) => { if (!수량() && /^(Arrow|Home|End|Page)/.test(e.key)) 바에서(); });
 
@@ -396,11 +394,12 @@
     L.push(`수량      ${수량글()}`);
     L.push(`희망 출고  ${checked('when')[0] || '미기재'}`);
     L.push('');
-    L.push(`브랜드    ${val('#fBrand') || '미정'}`);
+    L.push(`브랜드    ${val('#fBrand')}`);
+    if (val('#fSite')) L.push(`판매 채널  ${val('#fSite')}`);
     L.push(`담당자    ${val('#fName')}`);
     L.push(`연락처    ${전화꼴(val('#fTel'))}`);
     L.push(`이메일    ${val('#fMail') || '-'}`);
-    const memo = val('#fMemo');
+    const memo = 내용글();
     if (memo) { L.push(''); L.push('내용'); L.push(memo); }
     L.push('');
     L.push('— jnkcorp.co.kr 견적 문의 폼');
@@ -426,6 +425,17 @@
     return t;
   }
 
+  /* 진행 방식 · 판매 채널은 워커 원장에 따로 칸이 없습니다(받는 칸이 정해져 있음).
+     그래서 '내용' 맨 앞에 붙여 보냅니다. 메일과 원장 어느 쪽에서 봐도 같이 보입니다. */
+  function 내용글() {
+    const 줄 = [];
+    const how = checked('how')[0];
+    if (how) 줄.push(`[진행] ${how}`);
+    if (val('#fSite')) 줄.push(`[판매 채널] ${val('#fSite')}`);
+    if (val('#fMemo')) { if (줄.length) 줄.push(''); 줄.push(val('#fMemo')); }
+    return 줄.join('\n');
+  }
+
   function buildPayload() {
     const 품목 = checked('type');
     const 제목품목 = 품목.length > 2 ? `${품목.slice(0, 2).join(', ')} 외 ${품목.length - 2}` : 품목.join(', ');
@@ -433,7 +443,7 @@
       _subject: `[견적문의] ${val('#fBrand') || val('#fName')} · ${제목품목} · ${수량글()}`,
       _template: 'table',
       _captcha: 'false',
-      '브랜드': val('#fBrand') || '미정',
+      '브랜드': val('#fBrand'),
       '품목': 품목.join(', '),
       '수량': 수량글(),
       '희망 출고': checked('when')[0] || '미기재',
@@ -441,7 +451,7 @@
       '연락처': 전화꼴(val('#fTel')),
     };
     if (val('#fMail')) { p['이메일'] = val('#fMail'); p._replyto = val('#fMail'); }
-    if (val('#fMemo')) p['내용'] = val('#fMemo');
+    if (내용글()) p['내용'] = 내용글();
     return p;
   }
 
@@ -556,8 +566,15 @@
       return;
     }
     if (수량() < 최소) {
-      errEl.textContent = '주문 합계 300장부터 받습니다.';
+      errEl.textContent = '한 스타일 500장부터 받습니다.';
       shake($('#pickQty')); $('#pickQty').scrollIntoView({ block: 'center', behavior: smooth() });
+      return;
+    }
+    // 브랜드 전용이라 브랜드명(회사명)은 비워 둘 수 없습니다 (2026-11-21)
+    if (!val('#fBrand')) {
+      errEl.textContent = '브랜드명 또는 회사명을 적어주세요. 브랜드가 판매할 옷만 받습니다.';
+      shake($('#fBrand').closest('.two'));
+      $('#fBrand').focus();
       return;
     }
     if (!val('#fName') || !val('#fTel')) {
