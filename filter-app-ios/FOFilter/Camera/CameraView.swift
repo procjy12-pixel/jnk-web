@@ -18,6 +18,7 @@ struct CameraView: View {
     @State private var editor: EditorItem?
     @State private var pick: PhotosPickerItem?
     @State private var pinching = false
+    @State private var zoomDragging = false
     @State private var focusPoint: CGPoint?
     @State private var loadingPick = false
     /// 서랍(필터 · 효과 · 보정)을 열어 뒀는지. 다음에 켜도 그대로
@@ -26,7 +27,7 @@ struct CameraView: View {
     /// 눈금자로 만지고 있는 수동 값 (없으면 눈금자는 EV · 색온도)
     @State private var manual: ManualParam?
 
-    private enum ManualParam { case shutter, iso, wb }
+    private enum ManualParam { case shutter, iso, wb, tint, focus }
 
     private enum DrawerTab: String, CaseIterable { case filter = "필터", effect = "효과", adjust = "보정" }
 
@@ -58,6 +59,7 @@ struct CameraView: View {
                 if let t = env["SHOT_TAB"], let tab = DrawerTab(rawValue: t) { drawerOpen = true; drawerTab = tab }
                 else if env["SHOT_IMAGE"] != nil { drawerOpen = false }
                 if env["SHOT_IMAGE"] != nil { cam.colorMatch = env["SHOT_MATCH"] != nil }
+                if env["SHOT_ASSIST"] != nil { cam.assist = Assist(peaking: true, zebra: true, histogram: true) }
             }
             #endif
         }
@@ -185,7 +187,7 @@ struct CameraView: View {
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(cam.colorMatched ? accent : Color.black.opacity(0.45)))
                         .turned(cam.uiAngle)
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, abs(cam.uiAngle) == 90 ? 60 : 14)
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, abs(cam.uiAngle) == 90 ? 100 : 64)
                         .allowsHitTesting(false)
                 }
                 if let p = focusPoint {
@@ -207,6 +209,24 @@ struct CameraView: View {
                 }
             }
             .animation(.easeOut(duration: 0.15), value: cam.isRecording)
+            // 줌 줄: 미리보기 아래 가운데. 누르면 그 렌즈, 좌우로 끌면 연속 줌 (엄지 하나로)
+            .overlay(alignment: .bottom) {
+                if cam.authorized == true { zoomBar.padding(.bottom, 12) }
+            }
+            .overlay(alignment: .topTrailing) {
+                if cam.assist.histogram, !cam.histogram.isEmpty {
+                    HistogramView(bins: cam.histogram).frame(width: 96, height: 44).padding(12).allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if cam.mode == .video, !cam.audioLevels.isEmpty {
+                    VStack(spacing: 3) { ForEach(Array(cam.audioLevels.enumerated()), id: \.offset) { _, v in AudioBar(level: v) } }
+                        .frame(width: 110).padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.45)))
+                        .padding(12).allowsHitTesting(false)
+                        .accessibilityLabel("마이크 크기")
+                }
+            }
             .overlay(alignment: .top) {
                 if cam.mode == .video {
                     Text(String(format: cam.isRecording ? "● %02d:%02d" : "%02d:%02d", cam.recordSeconds / 60, cam.recordSeconds % 60))
@@ -217,6 +237,48 @@ struct CameraView: View {
                         .padding(.top, abs(cam.uiAngle) == 90 ? 44 : 14)
                 }
             }
+        }
+    }
+
+    /// 지금 배율이 속한 렌즈 (그 칸에 실제 배율을 주황으로)
+    private var activeLens: Int? {
+        cam.lenses.lastIndex { $0.display <= cam.zoomDisplay + 0.05 } ?? (cam.lenses.isEmpty ? nil : 0)
+    }
+
+    private var zoomBar: some View {
+        let lenses = cam.lenses.isEmpty ? [LensButton(display: 1, factor: 1)] : cam.lenses
+        let active = activeLens ?? 0
+        return HStack(spacing: 4) {
+            ForEach(Array(lenses.enumerated()), id: \.offset) { i, b in
+                let on = i == active
+                Button { if !cam.lenses.isEmpty { cam.selectLens(b) } } label: {
+                    Text(on ? Lenses.label((cam.zoomDisplay * 10).rounded() / 10) + "×" : Lenses.label(b.display))
+                        .font(.system(size: on ? 13 : 12, weight: .bold).monospacedDigit())
+                        .foregroundStyle(on ? accent : Color.white)
+                        .turned(cam.uiAngle)
+                        .frame(width: on ? 44 : 34, height: on ? 44 : 34)
+                        .background(Circle().fill(Color.black.opacity(on ? 0.6 : 0.4)))
+                        .frame(width: 46, height: 46)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("\(Lenses.label(b.display))배 렌즈")
+            }
+        }
+        .padding(.horizontal, 6)
+        .background(Capsule().fill(Color.black.opacity(0.25)))
+        .animation(.easeOut(duration: 0.15), value: active)
+        .simultaneousGesture(DragGesture(minimumDistance: 6)
+            .onChanged { g in
+                // 오른쪽으로 160pt 끌면 약 2.7배 (지수라 어느 배율에서나 같은 느낌)
+                cam.pinch(CGFloat(exp(Double(g.translation.width) / 160)), began: !zoomDragging)
+                if !zoomDragging { zoomDragging = true; UISelectionFeedbackGenerator().selectionChanged() }
+            }
+            .onEnded { _ in zoomDragging = false })
+        .onChange(of: active) { _ in if zoomDragging { UISelectionFeedbackGenerator().selectionChanged() } }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("줌")
+        .accessibilityAdjustableAction { d in
+            cam.pinch(1, began: true); cam.pinch(d == .increment ? 1.25 : 0.8, began: false)
         }
     }
 
@@ -362,12 +424,32 @@ struct CameraView: View {
 
     /// 셔터 · ISO · 화이트밸런스. 누르면 아래 눈금자가 그 값이 되고, 눈금자를 끌면 수동(주황)
     private var manualRow: some View {
-        HStack(spacing: 6) {
-            manualChip(.shutter, "S", Manual.shutterLabel(cam.shutter), set: cam.manualExposure)
-            manualChip(.iso, "ISO", "\(Int(cam.iso.rounded()))", set: cam.manualExposure)
-            manualChip(.wb, "WB", "\(Int(cam.kelvin))K", set: cam.manualWB)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                manualChip(.shutter, "S", Manual.shutterLabel(cam.shutter), set: cam.manualExposure)
+                manualChip(.iso, "ISO", "\(Int(cam.iso.rounded()))", set: cam.manualExposure)
+                manualChip(.wb, "WB", "\(Int(cam.kelvin))K", set: cam.manualWB)
+                manualChip(.tint, "TINT", String(format: "%+.0f", cam.wbTint), set: cam.manualWB)
+                manualChip(.focus, "FOCUS", String(format: "%.2f", cam.lensPosition), set: cam.manualFocus)
+                Rectangle().fill(Color.white.opacity(0.18)).frame(width: 1, height: 18).padding(.horizontal, 2)
+                assistChip("PEAK", cam.assist.peaking, "초점 피킹") { cam.assist.peaking.toggle() }
+                assistChip("ZEBRA", cam.assist.zebra, "제브라") { cam.assist.zebra.toggle() }
+                assistChip("HIST", cam.assist.histogram, "히스토그램") { cam.assist.histogram.toggle() }
+            }
+            .padding(.horizontal, 14)
         }
-        .padding(.horizontal, 14).padding(.top, 8)
+        .padding(.top, 8)
+    }
+
+    private func assistChip(_ name: String, _ on: Bool, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(name).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? Color.black : Color.white)
+                .padding(.horizontal, 11).frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? accent : Color.white.opacity(0.08)))
+        }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func manualChip(_ p: ManualParam, _ name: String, _ value: String, set: Bool) -> some View {
@@ -378,20 +460,22 @@ struct CameraView: View {
                 if !set { Text("A").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.white.opacity(0.45)) }
             }
             .font(.system(size: 13, weight: .semibold))
-            .frame(maxWidth: .infinity).frame(height: 30)
+            .padding(.horizontal, 11).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(manual == p ? 0.22 : 0.08)))
         }
-        .accessibilityLabel(name == "S" ? "셔터" : (name == "WB" ? "화이트밸런스" : "ISO"))
+        .accessibilityLabel(["S": "셔터", "WB": "화이트밸런스", "TINT": "틴트", "FOCUS": "초점"][name] ?? name)
         .accessibilityValue(set ? value : "자동 \(value)")
     }
 
     /// 왼쪽: 지금 값 (누르면 자동으로) · 가운데: 눈금자
     @ViewBuilder private func manualControl(_ p: ManualParam) -> some View {
-        let set = p == .wb ? cam.manualWB : cam.manualExposure
-        Button { if p == .wb { cam.autoWB() } else { cam.autoExposure() } } label: {
+        let set: Bool = { switch p { case .wb, .tint: return cam.manualWB; case .focus: return cam.manualFocus; default: return cam.manualExposure } }()
+        Button {
+            switch p { case .wb, .tint: cam.autoWB(); case .focus: cam.autoFocus(); default: cam.autoExposure() }
+        } label: {
             VStack(spacing: 1) {
                 Text(set ? "AUTO" : "자동").monospacedDigit()
-                Text(p == .shutter ? "셔터" : (p == .iso ? "ISO" : "WB"))
+                Text({ switch p { case .shutter: return "셔터"; case .iso: return "ISO"; case .wb: return "WB"; case .tint: return "틴트"; case .focus: return "초점" } }())
             }
             .foregroundStyle(set ? accent : Color.white.opacity(0.5))
             .turned(cam.uiAngle)
@@ -409,6 +493,13 @@ struct CameraView: View {
         case .wb:
             StepRuler(index: Binding(get: { Manual.nearest(Manual.kelvins, cam.kelvin) }, set: { cam.setKelvin(Manual.kelvins[$0]) }),
                       count: Manual.kelvins.count, major: 5).frame(height: 40).padding(.horizontal, 26)
+        case .tint:
+            // −150...150 을 10 단위로
+            StepRuler(index: Binding(get: { Int((cam.wbTint / 10).rounded()) + 15 }, set: { cam.setTint(Float($0 - 15) * 10) }),
+                      count: 31, major: 5).frame(height: 40).padding(.horizontal, 26)
+        case .focus:
+            StepRuler(index: Binding(get: { Int((cam.lensPosition * 50).rounded()) }, set: { cam.setFocus(Float($0) / 50) }),
+                      count: 51, major: 5).frame(height: 40).padding(.horizontal, 26)
         }
     }
 
@@ -685,6 +776,43 @@ struct StepRuler: View {
                 .onEnded { _ in start = nil })
         }
         .accessibilityLabel("수동 값")
+    }
+}
+
+/// 밝기 분포 (왼쪽 어두움 → 오른쪽 밝음)
+struct HistogramView: View {
+    let bins: [Float]
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width / CGFloat(max(bins.count, 1)), h = geo.size.height
+            Path { p in
+                for (i, v) in bins.enumerated() {
+                    let bh = CGFloat(min(max(v, 0), 1)) * h
+                    p.addRect(CGRect(x: CGFloat(i) * w, y: h - bh, width: w, height: bh))
+                }
+            }
+            .fill(Color.white.opacity(0.85))
+        }
+        .background(Color.black.opacity(0.45))
+        .overlay(Rectangle().stroke(Color.white.opacity(0.3), lineWidth: 1))
+        .accessibilityLabel("히스토그램")
+    }
+}
+
+/// 마이크 크기 막대 (−60 dB...0 dB). −12 dB 위는 노랑, −3 dB 위는 빨강
+struct AudioBar: View {
+    let level: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            let v = CGFloat(min(max(level, 0), 1))
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.white.opacity(0.18))
+                Rectangle().fill(v > 0.95 ? Color.red : (v > 0.8 ? Color.yellow : Color.green)).frame(width: geo.size.width * v)
+            }
+        }
+        .frame(height: 5)
     }
 }
 

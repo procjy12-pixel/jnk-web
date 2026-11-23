@@ -35,6 +35,18 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var shutterSteps = Manual.shutters(shortest: 1.0 / 8000, longest: 1.0 / 8)
     @Published private(set) var isoSteps = Manual.isos(min: 25, max: 3200)
     private var meter: Timer?
+    private var meterTick = 0
+    /// 화이트밸런스 틴트 (−150...150, + 마젠타). 수동 화이트밸런스와 함께 잠김
+    @Published private(set) var wbTint: Float = 0
+    /// 수동 초점: 렌즈 위치 0(가까이)...1(멀리)
+    @Published private(set) var manualFocus = false
+    @Published private(set) var lensPosition: Float = 0.5
+    /// 피킹 · 제브라 · 히스토그램 (미리보기에만)
+    @Published var assist = Assist.saved { didSet { assist.save(); lock.lock(); assistNow = assist; lock.unlock() } }
+    private var assistNow = Assist.saved
+    @Published private(set) var histogram: [Float] = []
+    /// 마이크 크기 0...1 (−60 dB...0 dB), 채널마다. 영상 모드에서만
+    @Published private(set) var audioLevels: [Float] = []
     /// 영상 설정. 영상 모드에서 바꾸면 바로 카메라에 반영 (녹화 중엔 못 바꿈)
     @Published var video = VideoSpec.saved {
         didSet {
@@ -139,7 +151,7 @@ final class CameraController: NSObject, ObservableObject {
     func start() {
         startMotion()
         if meter == nil {
-            meter = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.readMeter() }
+            meter = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
         }
         #if targetEnvironment(simulator)
         // 시뮬레이터엔 카메라가 없어서, 스토어 스크린샷을 찍을 때만 사진 한 장을 미리보기로 흘림
@@ -282,7 +294,8 @@ final class CameraController: NSObject, ObservableObject {
         let m = mode
         let spec = video
         let exp = manualExposure ? (shutter, iso) : nil
-        let wb = manualWB ? kelvin : nil
+        let wb = manualWB ? (kelvin, wbTint) : nil
+        let mf = manualFocus ? lensPosition : nil
         sessionQueue.async {
             self.session.beginConfiguration()
             if m == .photo {
@@ -313,7 +326,8 @@ final class CameraController: NSObject, ObservableObject {
             // 센서 형식이 바뀌면 되는 범위도 바뀌고 수동 값이 풀릴 수 있어 다시 넣음
             self.refreshSteps()
             if let exp { self.applyExposure(exp.0, exp.1) }
-            if let wb { self.applyKelvin(wb) }
+            if let wb { self.applyKelvin(wb.0, wb.1) }
+            if let mf { self.applyFocus(mf) }
         }
     }
 
@@ -373,7 +387,7 @@ final class CameraController: NSObject, ObservableObject {
         guard !isRecording else { return }
         let next: AVCaptureDevice.Position = position == .back ? .front : .back
         position = next
-        manualExposure = false; manualWB = false
+        manualExposure = false; manualWB = false; manualFocus = false; wbTint = 0
         sessionQueue.async {
             self.session.beginConfiguration()
             self.setupVideoInput(next)
@@ -425,9 +439,10 @@ final class CameraController: NSObject, ObservableObject {
         // 센서는 가로(홈 버튼 오른쪽) 기준: 세로 화면 (u, v) → (v, 1 − u). 전면은 좌우가 뒤집혀 (v, u).
         let poi = position == .front ? CGPoint(x: p.y, y: p.x) : CGPoint(x: p.y, y: 1 - p.x)
         let manual = manualExposure
+        let mf = manualFocus
         sessionQueue.async {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
-            if d.isFocusPointOfInterestSupported, d.isFocusModeSupported(.autoFocus) {
+            if !mf, d.isFocusPointOfInterestSupported, d.isFocusModeSupported(.autoFocus) {
                 d.focusPointOfInterest = poi; d.focusMode = .autoFocus
             }
             if !manual, d.isExposurePointOfInterestSupported, d.isExposureModeSupported(.autoExpose) {
@@ -463,10 +478,28 @@ final class CameraController: NSObject, ObservableObject {
         }
     }
 
-    func setKelvin(_ k: Float) { kelvin = k; manualWB = true; sessionQueue.async { self.applyKelvin(k) } }
+    func setKelvin(_ k: Float) { kelvin = k; manualWB = true; let t = wbTint; sessionQueue.async { self.applyKelvin(k, t) } }
+    func setTint(_ t: Float) { wbTint = t; manualWB = true; let k = kelvin; sessionQueue.async { self.applyKelvin(k, t) } }
+
+    func setFocus(_ p: Float) { lensPosition = p; manualFocus = true; sessionQueue.async { self.applyFocus(p) } }
+
+    func autoFocus() {
+        manualFocus = false
+        sessionQueue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+            d.unlockForConfiguration()
+        }
+    }
+
+    private func applyFocus(_ p: Float) {
+        guard let d = device, d.isLockingFocusWithCustomLensPositionSupported, (try? d.lockForConfiguration()) != nil else { return }
+        d.setFocusModeLocked(lensPosition: min(max(p, 0), 1), completionHandler: nil)
+        d.unlockForConfiguration()
+    }
 
     func autoWB() {
-        manualWB = false
+        manualWB = false; wbTint = 0
         sessionQueue.async {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
             if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { d.whiteBalanceMode = .continuousAutoWhiteBalance }
@@ -492,9 +525,9 @@ final class CameraController: NSObject, ObservableObject {
         d.unlockForConfiguration()
     }
 
-    private func applyKelvin(_ k: Float) {
+    private func applyKelvin(_ k: Float, _ tint: Float) {
         guard let d = device, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, (try? d.lockForConfiguration()) != nil else { return }
-        var g = d.deviceWhiteBalanceGains(for: .init(temperature: k, tint: 0))
+        var g = d.deviceWhiteBalanceGains(for: .init(temperature: k, tint: tint))
         let top = d.maxWhiteBalanceGain
         g.redGain = min(max(g.redGain, 1), top); g.greenGain = min(max(g.greenGain, 1), top); g.blueGain = min(max(g.blueGain, 1), top)
         d.setWhiteBalanceModeLocked(with: g, completionHandler: nil)
@@ -510,9 +543,24 @@ final class CameraController: NSObject, ObservableObject {
         DispatchQueue.main.async { self.shutterSteps = s; self.isoSteps = i }
     }
 
+    /// 0.1초마다: 마이크 크기는 매번, 노출 · 색온도 · 초점 값은 0.4초마다
+    private func tick() {
+        meterTick &+= 1
+        if mode == .video, audioInput != nil, session.isRunning,
+           let ch = audioOutput.connection(with: .audio)?.audioChannels, !ch.isEmpty {
+            let v = ch.prefix(2).map { min(max(($0.peakHoldLevel + 60) / 60, 0), 1) }
+            if v != audioLevels { audioLevels = v }
+        } else if !audioLevels.isEmpty { audioLevels = [] }
+        if meterTick % 4 == 0 { readMeter() }
+    }
+
     /// 자동일 때 카메라가 고른 값을 읽어 표시
     private func readMeter() {
         guard let d = device, session.isRunning else { return }
+        if !manualFocus {
+            let p = (d.lensPosition * 100).rounded() / 100
+            if p != lensPosition { lensPosition = p }
+        }
         if !manualExposure {
             let s = d.exposureDuration.seconds, i = d.iso
             if s.isFinite, s > 0, abs(s - shutter) / shutter > 0.02 { shutter = s }
@@ -765,6 +813,13 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
                 }
             }
         } else { matchWasHit = false }
+        lock.lock(); let a = assistNow; lock.unlock()
+        if a.histogram, frameIndex % 6 == 0 {
+            let h = Assist.histogram(rgba: r.rgbaPixels(shown, maxSide: 64))
+            DispatchQueue.main.async { self.histogram = h }
+        }
+        if a.zebra { shown = r.zebra(shown, phase: frameIndex) }
+        if a.peaking { shown = r.peaking(shown) }
         view?.display(shown)
     }
 }

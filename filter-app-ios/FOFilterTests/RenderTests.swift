@@ -222,6 +222,34 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(app.grade.grain, 0.37)
     }
 
+    func testAssistHistogramAndOverlays() {
+        // 검정 절반 · 흰색 절반 → 양 끝 칸만
+        var px = [UInt8]()
+        for i in 0..<100 { let v: UInt8 = i < 50 ? 0 : 255; px += [v, v, v, 255] }
+        let h = Assist.histogram(rgba: px, bins: 8)
+        XCTAssertEqual(h.first, 1); XCTAssertEqual(h.last, 1); XCTAssertEqual(h[3], 0)
+        XCTAssertEqual(Assist.histogram(rgba: [], bins: 8), [Float](repeating: 0, count: 8))
+        // 제브라: 흰 화면엔 빗금이 생겨 어두운 픽셀이 섞이고, 중간 회색은 그대로. 크기는 안 바뀜
+        let r = Renderer.shared
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 120)
+        let white = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: rect)
+        let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: rect)
+        let zw = r.zebra(white, phase: 0), zg = r.zebra(gray, phase: 0)
+        XCTAssertEqual(zw.extent, rect)
+        let pw = r.rgbaPixels(zw, maxSide: 200), pg = r.rgbaPixels(zg, maxSide: 200)
+        XCTAssertTrue(stride(from: 0, to: pw.count, by: 4).contains { pw[$0] < 60 })
+        XCTAssertTrue(stride(from: 0, to: pw.count, by: 4).contains { pw[$0] > 200 })
+        XCTAssertFalse(stride(from: 0, to: pg.count, by: 4).contains { pg[$0] < 100 || pg[$0] > 220 })
+        // 피킹: 밋밋한 화면은 그대로, 경계가 있으면 빨간 선
+        let flat = r.rgbaPixels(r.peaking(gray), maxSide: 200)
+        XCTAssertFalse(stride(from: 0, to: flat.count, by: 4).contains { Int(flat[$0]) - Int(flat[$0 + 1]) > 40 })
+        let half = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 120)).composited(over: white)
+        let pk = r.peaking(half)
+        XCTAssertEqual(pk.extent, rect)
+        let pe = r.rgbaPixels(pk, maxSide: 200)
+        XCTAssertTrue(stride(from: 0, to: pe.count, by: 4).contains { Int(pe[$0]) - Int(pe[$0 + 1]) > 100 })
+    }
+
     func testManualSteps() {
         // 영상 30프레임이면 1/30 보다 긴 셔터는 눈금에 없음
         let v = Manual.shutters(shortest: 1.0 / 8000, longest: 1.0 / 30)
