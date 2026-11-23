@@ -19,7 +19,7 @@ struct FOFilterApp: App {
         }
     }
 
-    /// 잠금화면 카메라로 찍어 둔 사진을 사진 앱으로 옮김 (잠긴 동안엔 사진 앱에 바로 저장할 수 없어서)
+    /// 잠금화면 카메라로 찍어 둔 사진을 사진 앱으로 옮김 (잠금화면에서 사진 앱 저장이 안 됐던 것만 · 권한이 없었을 때 등)
     private func importLockCaptures() {
         guard #available(iOS 18.0, *) else { return }
         Task {

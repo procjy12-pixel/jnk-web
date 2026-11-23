@@ -187,7 +187,7 @@ struct CameraView: View {
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(cam.colorMatched ? accent : Color.black.opacity(0.45)))
                         .turned(cam.uiAngle)
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, abs(cam.uiAngle) == 90 ? 100 : 64)
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, abs(cam.uiAngle) == 90 ? 128 : 64)
                         .allowsHitTesting(false)
                 }
                 if let p = focusPoint {
@@ -541,9 +541,11 @@ struct CameraView: View {
                 .frame(height: 40).padding(.horizontal, 26)
             }
             Button { openDrawer(.filter) } label: {
-                Text(app.settings.lutName).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-                    .frame(width: 84, height: 56)
+                // 가로로 돌리면 칸 높이(56) 안에 들어가게 좁혀서
+                Text(app.settings.lutName).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                    .frame(width: abs(cam.uiAngle) == 90 ? 54 : 84)
                     .turned(cam.uiAngle)
+                    .frame(width: 84, height: 56)
             }
         }
         .font(.system(size: 15, weight: .semibold))

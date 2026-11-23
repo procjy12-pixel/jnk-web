@@ -158,6 +158,9 @@ final class CameraController: NSObject, ObservableObject {
         if let p = ProcessInfo.processInfo.environment["SHOT_IMAGE"],
            let img = CIImage(contentsOf: URL(fileURLWithPath: p)) {
             authorized = true
+            if let o = ProcessInfo.processInfo.environment["SHOT_ORIENT"] {
+                setOrientation(o == "left" ? .landscapeLeft : (o == "right" ? .landscapeRight : .portrait))
+            }
             let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "shot.feed"))
             t.schedule(deadline: .now() + 0.3, repeating: 1.0 / 15)
             t.setEventHandler { [weak self] in
@@ -586,10 +589,23 @@ final class CameraController: NSObject, ObservableObject {
             let o: UIDeviceOrientation = abs(g.y) >= abs(g.x)
                 ? (g.y < 0 ? .portrait : .portraitUpsideDown)
                 : (g.x < 0 ? .landscapeLeft : .landscapeRight)
-            self.lock.lock(); self.orientation = o; self.lock.unlock()
-            let a: Double = o == .landscapeLeft ? 90 : (o == .landscapeRight ? -90 : (o == .portraitUpsideDown ? 180 : 0))
-            DispatchQueue.main.async { if self.uiAngle != a { self.uiAngle = a } }
+            self.lock.lock(); let was = self.orientation; self.lock.unlock()
+            // 45도 언저리에서 세로 · 가로가 왔다 갔다 하지 않게: 바꿀 땐 새 방향으로 확실히(축에서 35도 안) 기울었을 때만
+            guard o == was || Self.decisive(x: g.x, y: g.y) else { return }
+            self.setOrientation(o)
         }
+    }
+
+    /// 중력이 한 축 쪽으로 확실히 기울었나 (대각선 근처면 false)
+    static func decisive(x: Double, y: Double) -> Bool {
+        let n = (x * x + y * y).squareRoot()
+        return n > 0.3 && max(abs(x), abs(y)) / n >= 0.82
+    }
+
+    private func setOrientation(_ o: UIDeviceOrientation) {
+        lock.lock(); orientation = o; lock.unlock()
+        let a: Double = o == .landscapeLeft ? 90 : (o == .landscapeRight ? -90 : (o == .portraitUpsideDown ? 180 : 0))
+        DispatchQueue.main.async { if self.uiAngle != a { self.uiAngle = a } }
     }
 
     private static func videoOrientation(_ o: UIDeviceOrientation) -> AVCaptureVideoOrientation {
@@ -793,6 +809,14 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         lock.lock(); let view = preview; lock.unlock()
         // 미리보기: 보이는 그대로 찍히게 프레임·색·워터마크까지
         var shown = r.process(base, settings: s, grade: g, watermark: wm, seed: frameIndex)
+        // 보조 표시는 색 맞추기 네모보다 먼저 (네모 테두리를 피킹이 잡지 않게)
+        lock.lock(); let a = assistNow; lock.unlock()
+        if a.histogram, frameIndex % 6 == 0 {
+            let h = Assist.histogram(rgba: r.rgbaPixels(shown, maxSide: 64))
+            DispatchQueue.main.async { self.histogram = h }
+        }
+        if a.zebra { shown = r.zebra(shown, phase: frameIndex) }
+        if a.peaking { shown = r.peaking(shown) }
         lock.lock(); let matching = matchOn; if !matching { matchHave = false }; let have = matchHave; lock.unlock()
         if matching {
             // 장면에 맞는 색온도를 가끔 다시 잼 (회색 세계 가정 · 색 입히기 전 프레임에서), 튀지 않게 천천히 따라감
@@ -813,13 +837,6 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
                 }
             }
         } else { matchWasHit = false }
-        lock.lock(); let a = assistNow; lock.unlock()
-        if a.histogram, frameIndex % 6 == 0 {
-            let h = Assist.histogram(rgba: r.rgbaPixels(shown, maxSide: 64))
-            DispatchQueue.main.async { self.histogram = h }
-        }
-        if a.zebra { shown = r.zebra(shown, phase: frameIndex) }
-        if a.peaking { shown = r.peaking(shown) }
         view?.display(shown)
     }
 }

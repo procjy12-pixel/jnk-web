@@ -250,6 +250,14 @@ final class RenderTests: XCTestCase {
         XCTAssertTrue(stride(from: 0, to: pe.count, by: 4).contains { Int(pe[$0]) - Int(pe[$0 + 1]) > 100 })
     }
 
+    func testOrientationHysteresis() {
+        XCTAssertTrue(CameraController.decisive(x: -1, y: 0))      // 가로로 확실히
+        XCTAssertTrue(CameraController.decisive(x: 0, y: -1))      // 세로로 확실히
+        XCTAssertFalse(CameraController.decisive(x: -0.7, y: -0.7)) // 45도 · 그대로 둠
+        XCTAssertFalse(CameraController.decisive(x: -0.6, y: -0.75))
+        XCTAssertFalse(CameraController.decisive(x: 0.1, y: 0.1))  // 거의 평평
+    }
+
     func testManualSteps() {
         // 영상 30프레임이면 1/30 보다 긴 셔터는 눈금에 없음
         let v = Manual.shutters(shortest: 1.0 / 8000, longest: 1.0 / 30)
