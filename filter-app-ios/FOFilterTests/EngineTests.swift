@@ -95,7 +95,8 @@ final class EngineTests: XCTestCase {
 
     private func assertSane(_ name: String, _ lut: Lut3D) {
         XCTAssertTrue(lut.data.allSatisfy { !$0.isNaN && $0 >= 0 && $0 <= 1 }, name)
-        XCTAssertFalse(lut.isMono, name)
+        // 흑백 룩만 무채색이어야 함
+        XCTAssertEqual(lut.isMono, name == Look.hiconMono.rawValue, name)
         var prev: Float = -1
         for i in 0...20 {
             let v = Float(i) / 20

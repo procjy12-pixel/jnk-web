@@ -258,6 +258,62 @@ final class RenderTests: XCTestCase {
         XCTAssertFalse(CameraController.decisive(x: 0.1, y: 0.1))  // 거의 평평
     }
 
+    func testFilmPackLooksStayInRange() {
+        // 새 룩은 모두 0...1 안 · 서로 다른 색 · 흑백은 무채색
+        let probes: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 1, 1), SIMD3(0.8, 0.55, 0.4), SIMD3(0.2, 0.5, 0.8), SIMD3(0.3, 0.7, 0.3)]
+        let film = Look.allCases.filter { $0.category == .film }
+        XCTAssertEqual(film.count, 8)
+        var outs = Set<String>()
+        for l in film {
+            for p in probes {
+                let c = Looks.color(l, p.x, p.y, p.z)
+                for v in [c.x, c.y, c.z] { XCTAssertTrue(v >= -0.001 && v <= 1.001, "\(l) \(p) → \(c)") }
+            }
+            let skin = Looks.color(l, 0.8, 0.55, 0.4)
+            outs.insert(String(format: "%.3f %.3f %.3f", skin.x, skin.y, skin.z))
+        }
+        XCTAssertEqual(outs.count, film.count)
+        let m = Looks.color(.hiconMono, 0.8, 0.3, 0.2)
+        XCTAssertEqual(m.x, m.y); XCTAssertEqual(m.y, m.z)
+        XCTAssertTrue(Set(Look.allCases.map(\.key)).count == Look.allCases.count)
+    }
+
+    func testProGating() {
+        var s = Settings()
+        s.lutKey = Look.tealOrange.key
+        XCTAssertTrue(Pro.reasons(settings: s).isEmpty)
+        s.lutKey = Look.warm400.key; s.lutName = Look.warm400.label
+        s.halation = 0.3; s.dateStamp = true
+        XCTAssertEqual(Pro.reasons(settings: s).count, 3)
+        XCTAssertFalse(Pro.lockedLut("file:my.cube"))
+        XCTAssertTrue(Pro.lockedLut("preset:leica/leica_teal"))
+        XCTAssertFalse(Pro.lockedLut("preset:leica/leica_classic"))
+        let f = Pro.freeOnly(s)
+        XCTAssertTrue(Pro.reasons(settings: f).isEmpty)
+        var v = VideoSpec(); XCTAssertTrue(Pro.reasons(video: v).isEmpty)
+        v.res = .uhd; v.fps = 60; v.codec = .hevc; v.quality = .high
+        XCTAssertEqual(Pro.reasons(video: v).count, 4)
+        // 예전에 저장한 설정(날짜 스탬프 없음)도 읽힘
+        let old = try! JSONDecoder().decode(Settings.self, from: Data(#"{"lutName":"원본","intensity":1}"#.utf8))
+        XCTAssertFalse(old.dateStamp)
+    }
+
+    func testDateStampDrawsOrangeBottomRight() {
+        let r = Renderer.shared
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: rect)
+        let out = r.dateStamp(black, date: Date(timeIntervalSince1970: 1_763_900_000))
+        XCTAssertEqual(out.extent, rect)
+        XCTAssertEqual(Renderer.stampText(Date(timeIntervalSince1970: 1_763_900_000)).count, 9)
+        let px = r.rgbaPixels(out, maxSide: 400)
+        let w = 400
+        func orange(_ x: Int, _ y: Int) -> Bool { let i = (y * w + x) * 4; return px[i] > 150 && px[i + 2] < 120 }
+        // 오른쪽 아래 1/3 에는 주황 글자가, 왼쪽 위엔 없음 (비트맵은 위가 0)
+        var br = false, tl = false
+        for y in 0..<300 { for x in 0..<400 where orange(x, y) { if x > 260 && y > 200 { br = true }; if x < 140 && y < 100 { tl = true } } }
+        XCTAssertTrue(br); XCTAssertFalse(tl)
+    }
+
     func testManualSteps() {
         // 영상 30프레임이면 1/30 보다 긴 셔터는 눈금에 없음
         let v = Manual.shutters(shortest: 1.0 / 8000, longest: 1.0 / 30)

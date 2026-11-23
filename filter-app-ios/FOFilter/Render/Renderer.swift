@@ -199,6 +199,7 @@ final class Renderer {
     func process(_ image: CIImage, settings s: Settings, grade: PreparedGrade, watermark: Watermark?,
                  grainScale: CGFloat = 1, seed: Int = 0) -> CIImage {
         var out = apply(crop(image, s), grade, grainScale: grainScale, seed: seed)
+        if s.dateStamp { out = dateStamp(out) }
         if let wm = watermark, wm.visible { out = WatermarkRenderer.composite(wm, over: out) }
         return out
     }

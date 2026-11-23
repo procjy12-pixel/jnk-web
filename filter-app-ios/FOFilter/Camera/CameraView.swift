@@ -9,6 +9,7 @@ let accent = Color(red: 0.91, green: 0.45, blue: 0.23)   // #E8743B (안드로�
 struct CameraView: View {
     @EnvironmentObject var app: AppModel
     @StateObject private var cam = CameraController()
+    @ObservedObject private var store = Store.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     /// 잠금화면 카메라로 열렸으면 (앨범·편집·영상 없이 촬영만)
@@ -44,7 +45,18 @@ struct CameraView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: editor?.id)
+        .sheet(isPresented: Binding(get: { store.paywallReason != nil }, set: { if !$0 { store.paywallReason = nil } })) {
+            PaywallView(reason: store.paywallReason ?? "").preferredColorScheme(.dark)
+        }
         .onAppear {
+            if lock == nil { store.start() }
+            // 무료면 촬영 보조(피킹 · 제브라 · 히스토그램)는 끔 (구독이 끝났을 때 포함)
+            if !isPro { cam.assist = Assist() }
+            // PRO 기능으로 찍으려 하면 결제 화면 (잠금화면에선 앱이 이미 무료 설정만 넘겨 줌)
+            cam.gate = { [store] in
+                guard lock == nil, !store.isPro else { return true }
+                return store.allow(proReasons)
+            }
             app.load()
             cam.onSaved = { s in app.pushRecent(s) }
             if let lock { cam.saveImage = lock.save }
@@ -59,10 +71,12 @@ struct CameraView: View {
                 if let t = env["SHOT_TAB"], let tab = DrawerTab(rawValue: t) { drawerOpen = true; drawerTab = tab }
                 else if env["SHOT_IMAGE"] != nil { drawerOpen = false }
                 if env["SHOT_IMAGE"] != nil { cam.colorMatch = env["SHOT_MATCH"] != nil }
+                if env["SHOT_PAYWALL"] != nil { store.paywallReason = env["SHOT_PAYWALL"] == "1" ? "" : env["SHOT_PAYWALL"] }
                 if env["SHOT_ASSIST"] != nil { cam.assist = Assist(peaking: true, zebra: true, histogram: true) }
             }
             #endif
         }
+        .onChange(of: store.isPro) { on in if !on && lock == nil { cam.assist = Assist() } }
         .onReceive(app.$grade) { g in cam.update(settings: app.settings, grade: g, watermark: app.watermark) }
         .onReceive(app.$watermark) { w in cam.update(settings: app.settings, grade: app.grade, watermark: w) }
         .onReceive(app.$settings) { s in cam.update(settings: s, grade: app.grade, watermark: app.watermark) }
@@ -87,13 +101,25 @@ struct CameraView: View {
             topBar
             preview
             drawer
-            manualRow
+            if lock == nil || app.lockPro { manualRow }
             exposureRow
             bottomBar
         }
         .background(Color.black.ignoresSafeArea())
         .overlay(alignment: .top) { Toast(message: $cam.message).padding(.top, 60) }
         .accessibilityHidden(editor != nil)
+    }
+
+    // MARK: PRO
+
+    private var isPro: Bool { lock != nil ? app.lockPro : store.isPro }
+
+    /// 지금 PRO 기능을 쓰고 있는 것들 (미리보기는 되고, 찍을 때 구독이 필요)
+    private var proReasons: [String] {
+        var r = Pro.reasons(settings: app.settings, lutName: app.entry(app.settings.lutKey)?.name)
+        if cam.manualExposure || cam.manualWB || cam.manualFocus { r.append("수동 카메라") }
+        if cam.mode == .video { r += Pro.reasons(video: cam.video) }
+        return r
     }
 
     // MARK: 위
@@ -120,6 +146,13 @@ struct CameraView: View {
             }
             if cam.mode == .video { videoChips }
             Spacer()
+            if lock == nil && !store.isPro {
+                Button { store.paywallReason = "" } label: {
+                    Text("PRO").font(.system(size: 12, weight: .heavy)).foregroundStyle(.black)
+                        .padding(.horizontal, 8).frame(height: 22).background(Capsule().fill(accent))
+                }
+                .accessibilityLabel("시네모리 PRO")
+            }
             if lock == nil {
                 // 켜진 쪽이 밝게
                 ForEach([CameraController.Mode.photo, .video], id: \.self) { m in
@@ -209,6 +242,17 @@ struct CameraView: View {
                 }
             }
             .animation(.easeOut(duration: 0.15), value: cam.isRecording)
+            .overlay(alignment: .top) {
+                if lock == nil, !store.isPro, !proReasons.isEmpty {
+                    Button { store.paywallReason = proReasons.joined(separator: " · ") } label: {
+                        Label("PRO 미리보기 · 찍으려면 PRO", systemImage: "lock.open.fill")
+                            .font(.caption.weight(.bold)).foregroundStyle(.black)
+                            .padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(accent))
+                            .turned(cam.uiAngle)
+                    }
+                    .padding(.top, cam.mode == .video ? 52 : 12)
+                }
+            }
             // 줌 줄: 미리보기 아래 가운데. 누르면 그 렌즈, 좌우로 끌면 연속 줌 (엄지 하나로)
             .overlay(alignment: .bottom) {
                 if cam.authorized == true { zoomBar.padding(.bottom, 12) }
@@ -380,7 +424,7 @@ struct CameraView: View {
                             Chip(title: "최근 · \(r.label)", on: false, tint: accent) { app.settings = r }
                         }
                         ForEach(app.entries) { e in
-                            Chip(title: e.name, on: e.key == app.settings.lutKey) { app.select(e) }.id(e.key)
+                            Chip(title: e.name, on: e.key == app.settings.lutKey, badge: !isPro && Pro.lockedLut(e.key)) { app.select(e) }.id(e.key)
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
@@ -399,7 +443,8 @@ struct CameraView: View {
         VStack(spacing: 18) {
             SliderRow(title: "그레인", value: $app.settings.grain, range: 0...1, def: 0, format: pct)
             SliderRow(title: "비네팅", value: $app.settings.vignette, range: 0...1, def: 0, format: pct)
-            SliderRow(title: "할레이션", value: $app.settings.halation, range: 0...1, def: 0, format: pct)
+            SliderRow(title: isPro ? "할레이션" : "할레이션 PRO", value: $app.settings.halation, range: 0...1, def: 0, format: pct)
+            Toggle(isPro ? "날짜 스탬프" : "날짜 스탬프 PRO", isOn: $app.settings.dateStamp).tint(accent).font(.subheadline)
         }
         .padding(.horizontal, 14)
     }
@@ -432,9 +477,9 @@ struct CameraView: View {
                 manualChip(.tint, "TINT", String(format: "%+.0f", cam.wbTint), set: cam.manualWB)
                 manualChip(.focus, "FOCUS", String(format: "%.2f", cam.lensPosition), set: cam.manualFocus)
                 Rectangle().fill(Color.white.opacity(0.18)).frame(width: 1, height: 18).padding(.horizontal, 2)
-                assistChip("PEAK", cam.assist.peaking, "초점 피킹") { cam.assist.peaking.toggle() }
-                assistChip("ZEBRA", cam.assist.zebra, "제브라") { cam.assist.zebra.toggle() }
-                assistChip("HIST", cam.assist.histogram, "히스토그램") { cam.assist.histogram.toggle() }
+                assistChip("PEAK", cam.assist.peaking, "초점 피킹") { if cam.assist.peaking || store.require("초점 피킹 · 제브라 · 히스토그램") { cam.assist.peaking.toggle() } }
+                assistChip("ZEBRA", cam.assist.zebra, "제브라") { if cam.assist.zebra || store.require("초점 피킹 · 제브라 · 히스토그램") { cam.assist.zebra.toggle() } }
+                assistChip("HIST", cam.assist.histogram, "히스토그램") { if cam.assist.histogram || store.require("초점 피킹 · 제브라 · 히스토그램") { cam.assist.histogram.toggle() } }
             }
             .padding(.horizontal, 14)
         }
@@ -669,15 +714,29 @@ struct Chip: View {
     let title: String
     let on: Bool
     var tint: Color = .white
+    var badge = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.footnote.weight(on ? .bold : .regular)).lineLimit(1)
+            HStack(spacing: 4) {
+                Text(title)
+                if badge { ProBadge() }
+            }
+            .font(.footnote.weight(on ? .bold : .regular)).lineLimit(1)
                 .foregroundStyle(on ? Color.black : tint)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(Capsule().fill(on ? accent : Color.white.opacity(0.12)))
         }
+    }
+}
+
+/// 작은 「PRO」 표시
+struct ProBadge: View {
+    var body: some View {
+        Text("PRO").font(.system(size: 8, weight: .heavy)).foregroundStyle(.black)
+            .padding(.horizontal, 3).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 3).fill(accent))
     }
 }
 

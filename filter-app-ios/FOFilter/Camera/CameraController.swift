@@ -633,6 +633,7 @@ final class CameraController: NSObject, ObservableObject {
     // MARK: 사진
 
     func capturePhoto() {
+        guard gate?() ?? true else { return }
         let (_, _, _, o) = snapshot()
         let flashMode = flash
         DispatchQueue.main.async { self.processing += 1 }
@@ -676,7 +677,12 @@ final class CameraController: NSObject, ObservableObject {
 
     // MARK: 영상 (필터를 입힌 프레임을 바로 기록)
 
-    func toggleRecording() { isRecording ? stopRecording() : startRecording() }
+    /// 찍기 · 녹화 시작 전에 묻기 (PRO 기능을 쓰는데 구독이 없으면 결제 화면을 띄우고 false)
+    var gate: (() -> Bool)?
+
+    func toggleRecording() {
+        if isRecording { stopRecording() } else if gate?() ?? true { startRecording() }
+    }
 
     /// 볼륨 버튼 · 카메라 컨트롤로 누른 셔터. 화면 셔터와 같은 일을 하되, 카메라가 돌고 있을 때만
     /// (편집 화면이 덮여 있거나 권한이 없으면 아무 일도 안 함)

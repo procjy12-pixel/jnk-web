@@ -5,6 +5,8 @@ import Foundation
 struct LockCameraContext: Codable, Sendable {
     var settings: Settings
     var watermark: Watermark
+    /// 앱에서 PRO 구독 중인가 (잠금화면에선 구독을 확인할 수 없어서 앱이 알려 줌)
+    var pro = false
 }
 
 /// 잠금화면·제어 센터·동작 버튼의 "FOFilter 카메라" 가 실행하는 카메라 동작.

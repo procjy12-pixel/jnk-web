@@ -61,6 +61,11 @@ struct EditorView: View {
 
     // MARK: 위
 
+    /// 저장 전에: PRO 필터 · 효과를 썼으면 구독 확인
+    private var proOK: Bool {
+        Store.shared.allow(Pro.reasons(settings: model.settings, lutName: app.entry(model.settings.lutKey)?.name))
+    }
+
     private var header: some View {
         HStack {
             Button("닫기") { model.close(); onClose() }
@@ -71,9 +76,9 @@ struct EditorView: View {
                 .disabled(model.preview == nil || model.progress != nil)
                 // 저장할 때마다: 원본에 덮어쓸지, 새 파일로 저장할지
                 .confirmationDialog(model.isVideo ? "영상 저장" : "사진 저장", isPresented: $askSave, titleVisibility: .visible) {
-                    Button("새 파일로 저장") { model.save(watermark: app.watermark, overwrite: false) }
+                    Button("새 파일로 저장") { if proOK { model.save(watermark: app.watermark, overwrite: false) } }
                     if model.canOverwrite {
-                        Button("원본에 덮어쓰기", role: .destructive) { model.save(watermark: app.watermark, overwrite: true) }
+                        Button("원본에 덮어쓰기", role: .destructive) { if proOK { model.save(watermark: app.watermark, overwrite: true) } }
                     }
                     Button("취소", role: .cancel) {}
                 } message: {
@@ -284,7 +289,7 @@ struct EditorView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 10) {
                         if category == .mine {
-                            Button { showImporter = true } label: {
+                            Button { if Store.shared.require("내 LUT 가져오기") { showImporter = true } } label: {
                                 VStack(spacing: 5) {
                                     RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                                         .frame(width: 64, height: 64).overlay(Image(systemName: "plus"))
@@ -305,7 +310,7 @@ struct EditorView: View {
                 }
                 SliderRow(title: "강도", value: $model.settings.intensity, range: 0...1, def: 1, format: pct)
                     .padding(.horizontal, 14)
-                Button { newName = ""; askName = true } label: {
+                Button { if Store.shared.require("내 LUT 만들기") { newName = ""; askName = true } } label: {
                     Label("이 설정을 LUT로 저장", systemImage: "square.and.arrow.down").font(.footnote)
                 }.padding(.horizontal, 14)
             }
@@ -338,7 +343,8 @@ struct EditorView: View {
         VStack(spacing: 18) {
             SliderRow(title: "그레인", value: $model.settings.grain, range: 0...1, def: 0, format: pct)
             SliderRow(title: "비네팅", value: $model.settings.vignette, range: 0...1, def: 0, format: pct)
-            SliderRow(title: "할레이션", value: $model.settings.halation, range: 0...1, def: 0, format: pct)
+            SliderRow(title: Store.shared.isPro ? "할레이션" : "할레이션 PRO", value: $model.settings.halation, range: 0...1, def: 0, format: pct)
+            Toggle(Store.shared.isPro ? "날짜 스탬프" : "날짜 스탬프 PRO", isOn: $model.settings.dateStamp).tint(accent).font(.subheadline)
             Text("슬라이더 이름을 누르면 기본값으로 돌아가요").font(.caption).foregroundStyle(.gray)
             Spacer()
         }
@@ -449,6 +455,7 @@ struct PillButton: View {
 
 struct LutTile: View {
     let entry: LutEntry
+    var locked: Bool { !Store.shared.isPro && Pro.lockedLut(entry.key) }
     let thumb: UIImage?
     let on: Bool
     let action: () -> Void
@@ -463,6 +470,7 @@ struct LutTile: View {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? accent : .clear, lineWidth: 3))
+                .overlay(alignment: .topTrailing) { if locked { ProBadge().padding(3) } }
                 Text(entry.name).font(.caption2.weight(on ? .bold : .regular)).lineLimit(2).multilineTextAlignment(.center)
                     .foregroundStyle(on ? accent : .white)
             }

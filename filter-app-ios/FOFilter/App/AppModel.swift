@@ -1,4 +1,5 @@
 import AppIntents
+import Combine
 import Foundation
 import Photos
 import SwiftUI
@@ -16,6 +17,9 @@ final class AppModel: ObservableObject {
     @Published var notice: String?
     /// 지금 설정을 구운 렌더링 값 (카메라가 씀)
     @Published private(set) var grade = PreparedGrade.none
+    /// 잠금화면 카메라에서: 앱이 PRO 라고 알려 줬나
+    @Published private(set) var lockPro = false
+    private var proSub: AnyCancellable?
 
     let store = SettingsStore.shared
     let library = LutLibrary.shared
@@ -35,6 +39,8 @@ final class AppModel: ObservableObject {
         settings = SettingsStore.shared.current ?? Settings()
         watermark = SettingsStore.shared.watermark
         recent = SettingsStore.shared.recent
+        // 구독이 바뀌면 잠금화면 카메라에 넘기는 설정도 다시
+        if !Self.isExtension { proSub = Store.shared.$isPro.dropFirst().sink { [weak self] _ in self?.shareWithLockCamera() } }
     }
 
     func load() {
@@ -59,6 +65,7 @@ final class AppModel: ObservableObject {
     func apply(lockContext c: LockCameraContext) {
         settings = c.settings
         watermark = c.watermark
+        lockPro = c.pro
     }
 
     private static let isExtension = Bundle.main.bundlePath.hasSuffix(".appex")
@@ -71,7 +78,8 @@ final class AppModel: ObservableObject {
         shareTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled, let self else { return }
-            let c = LockCameraContext(settings: self.settings, watermark: self.watermark)
+            let pro = Store.shared.isPro
+            let c = LockCameraContext(settings: pro ? self.settings : Pro.freeOnly(self.settings), watermark: self.watermark, pro: pro)
             try? await FOFilterCaptureIntent.updateAppContext(c)
         }
     }

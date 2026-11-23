@@ -45,6 +45,8 @@ struct Settings: Codable, Equatable {
     var frameFlip = false
     var cropX: Float = 0.5
     var cropY: Float = 0.5
+    /// 필름 카메라처럼 오른쪽 아래에 주황 날짜 (PRO)
+    var dateStamp = false
 
     /// "최근" 칩에 보일 이름
     var label: String { frame == .original ? lutName : "\(lutName) · \(frame.label)" }
@@ -73,6 +75,7 @@ extension Settings {
         if let v = try c.decodeIfPresent(Bool.self, forKey: .frameFlip) { frameFlip = v }
         if let v = try c.decodeIfPresent(Float.self, forKey: .cropX) { cropX = v }
         if let v = try c.decodeIfPresent(Float.self, forKey: .cropY) { cropY = v }
+        if let v = try c.decodeIfPresent(Bool.self, forKey: .dateStamp) { dateStamp = v }
     }
 }
 
