@@ -274,6 +274,21 @@ final class RenderTests: XCTestCase {
         XCTAssertTrue(abs(l.minY) < 0.001 || abs(l.maxY - 1) < 0.001, "\(l)")
     }
 
+    /// 뷰티: 예전 설정은 꺼진 채로 읽고, 얼굴이 없으면 그대로, 모양 바꾸기만 PRO
+    func testBeauty() throws {
+        let old = try JSONDecoder().decode(Settings.self, from: Data(#"{"lutName":"x"}"#.utf8))
+        XCTAssertFalse(old.beauty.active)
+        let flat = CIImage(color: CIColor(red: 0.5, green: 0.4, blue: 0.3)).cropped(to: CGRect(x: 0, y: 0, width: 120, height: 160))
+        let out = Renderer.shared.beauty(flat, Beauty(smooth: 1, tone: 1, slim: 1, eyes: 1), live: false)
+        XCTAssertEqual(out.extent, flat.extent)
+        var s = Settings(); s.lutKey = Look.original.key; s.beauty.smooth = 1; s.beauty.tone = 1
+        XCTAssertTrue(Pro.reasons(settings: s).isEmpty)
+        s.beauty.slim = 0.5; s.beauty.eyes = 0.5
+        XCTAssertEqual(Pro.reasons(settings: s), ["갸름하게", "눈 크게"])
+        XCTAssertFalse(Pro.freeOnly(s).beauty.reshapes)
+        XCTAssertEqual(Pro.freeOnly(s).beauty.smooth, 1)
+    }
+
     func testOrientationHysteresis() {
         XCTAssertTrue(CameraController.decisive(x: -1, y: 0))      // 가로로 확실히
         XCTAssertTrue(CameraController.decisive(x: 0, y: -1))      // 세로로 확실히

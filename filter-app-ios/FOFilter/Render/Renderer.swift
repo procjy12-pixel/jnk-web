@@ -198,7 +198,9 @@ final class Renderer {
     /// 원본 → 자르기 → 색 → 워터마크
     func process(_ image: CIImage, settings s: Settings, grade: PreparedGrade, watermark: Watermark?,
                  grainScale: CGFloat = 1, seed: Int = 0) -> CIImage {
-        var out = apply(crop(image, s), grade, grainScale: grainScale, seed: seed)
+        // 뷰티는 색 입히기 전 원본에. 미리보기·영상(seed 있음)은 지난 얼굴 위치를 써서 프레임이 안 멈춤
+        let base = beauty(crop(image, s), s.beauty, live: seed != 0)
+        var out = apply(base, grade, grainScale: grainScale, seed: seed)
         if s.dateStamp { out = dateStamp(out) }
         if let wm = watermark, wm.visible { out = WatermarkRenderer.composite(wm, over: out) }
         return out

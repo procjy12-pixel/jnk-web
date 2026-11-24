@@ -47,6 +47,8 @@ struct Settings: Codable, Equatable {
     var cropY: Float = 0.5
     /// 필름 카메라처럼 오른쪽 아래에 주황 날짜 (PRO)
     var dateStamp = false
+    /// 얼굴 뷰티 (피부 · 톤 · 갸름 · 눈)
+    var beauty = Beauty()
 
     /// "최근" 칩에 보일 이름
     var label: String { frame == .original ? lutName : "\(lutName) · \(frame.label)" }
@@ -76,6 +78,7 @@ extension Settings {
         if let v = try c.decodeIfPresent(Float.self, forKey: .cropX) { cropX = v }
         if let v = try c.decodeIfPresent(Float.self, forKey: .cropY) { cropY = v }
         if let v = try c.decodeIfPresent(Bool.self, forKey: .dateStamp) { dateStamp = v }
+        if let v = try c.decodeIfPresent(Beauty.self, forKey: .beauty) { beauty = v }
     }
 }
 

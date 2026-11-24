@@ -115,7 +115,7 @@ final class EditorModel: ObservableObject {
             let grade = cached ?? PreparedGrade.make(settings: s, base: lut)
             let r = Renderer.shared
             let cropped = r.crop(base, s)
-            let out = r.uiImage(r.apply(cropped, grade, grainScale: max(base.extent.width, base.extent.height) / 1440))
+            let out = r.uiImage(r.apply(r.beauty(cropped, s.beauty, live: false), grade, grainScale: max(base.extent.width, base.extent.height) / 1440))
             let orig = r.uiImage(cropped)
             DispatchQueue.main.async {
                 self.gradeKey = key; self.gradeCache = grade

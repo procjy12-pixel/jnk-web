@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// 편집 화면: 필터 · 보정 · 효과 · 프레임 · 글자
 struct EditorView: View {
-    enum Tab: String, CaseIterable { case filter = "필터", adjust = "보정", effect = "효과", frame = "프레임", text = "글자" }
+    enum Tab: String, CaseIterable { case filter = "필터", adjust = "보정", effect = "효과", beauty = "뷰티", frame = "프레임", text = "글자" }
 
     @EnvironmentObject var app: AppModel
     @Environment(\.displayScale) private var displayScale
@@ -262,6 +262,7 @@ struct EditorView: View {
         case .filter: filterPanel
         case .adjust: adjustPanel
         case .effect: effectPanel
+        case .beauty: beautyPanel
         case .frame: framePanel
         case .text: textPanel
         }
@@ -337,6 +338,19 @@ struct EditorView: View {
             }
             .padding(14)
         }
+    }
+
+    private var beautyPanel: some View {
+        let pro = Store.shared.isPro
+        return VStack(spacing: 18) {
+            SliderRow(title: "피부 보정", value: $model.settings.beauty.smooth, range: 0...1, def: 0, format: pct)
+            SliderRow(title: "피부 톤", value: $model.settings.beauty.tone, range: 0...1, def: 0, format: pct)
+            SliderRow(title: pro ? "갸름하게" : "갸름하게 PRO", value: $model.settings.beauty.slim, range: 0...1, def: 0, format: pct)
+            SliderRow(title: pro ? "눈 크게" : "눈 크게 PRO", value: $model.settings.beauty.eyes, range: 0...1, def: 0, format: pct)
+            Text("얼굴을 찾아 그 자리만 고쳐요. 얼굴이 없으면 그대로예요").font(.caption).foregroundStyle(.gray)
+            Spacer()
+        }
+        .padding(14)
     }
 
     private var effectPanel: some View {

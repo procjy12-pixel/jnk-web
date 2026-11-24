@@ -30,7 +30,7 @@ struct CameraView: View {
 
     private enum ManualParam { case shutter, iso, wb, tint, focus }
 
-    private enum DrawerTab: String, CaseIterable { case filter = "필터", effect = "효과", adjust = "보정" }
+    private enum DrawerTab: String, CaseIterable { case filter = "필터", effect = "효과", beauty = "뷰티", adjust = "보정" }
 
     var body: some View {
         ZStack {
@@ -407,6 +407,7 @@ struct CameraView: View {
                 switch drawerTab {
                 case .filter: filterTab
                 case .effect: effectTab
+                case .beauty: beautyTab
                 case .adjust: adjustTab
                 }
             }
@@ -448,6 +449,16 @@ struct CameraView: View {
             Toggle(isPro ? "날짜 스탬프" : "날짜 스탬프 PRO", isOn: $app.settings.dateStamp).tint(accent).font(.subheadline)
         }
         .padding(.horizontal, 14)
+    }
+
+    private var beautyTab: some View {
+        ScrollView { VStack(spacing: 14) {
+            SliderRow(title: "피부 보정", value: $app.settings.beauty.smooth, range: 0...1, def: 0, format: pct)
+            SliderRow(title: "피부 톤", value: $app.settings.beauty.tone, range: 0...1, def: 0, format: pct)
+            SliderRow(title: isPro ? "갸름하게" : "갸름하게 PRO", value: $app.settings.beauty.slim, range: 0...1, def: 0, format: pct)
+            SliderRow(title: isPro ? "눈 크게" : "눈 크게 PRO", value: $app.settings.beauty.eyes, range: 0...1, def: 0, format: pct)
+        }
+        .padding(.horizontal, 14).padding(.bottom, 8) }
     }
 
     private var adjustTab: some View {
