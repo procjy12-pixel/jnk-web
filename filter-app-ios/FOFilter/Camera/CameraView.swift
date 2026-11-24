@@ -253,9 +253,9 @@ struct CameraView: View {
                     .padding(.top, cam.mode == .video ? 52 : 12)
                 }
             }
-            // 줌 줄: 미리보기 아래 가운데. 누르면 그 렌즈, 좌우로 끌면 연속 줌 (엄지 하나로)
-            .overlay(alignment: .bottom) {
-                if cam.authorized == true { zoomBar.padding(.bottom, 12) }
+            // 줌 줄: 미리보기 오른쪽 세로 (오른손 엄지 자리). 누르면 그 렌즈, 위아래로 끌면 연속 줌
+            .overlay(alignment: .trailing) {
+                if cam.authorized == true { zoomBar.padding(.trailing, 8) }
             }
             .overlay(alignment: .topTrailing) {
                 if cam.assist.histogram, !cam.histogram.isEmpty {
@@ -292,8 +292,9 @@ struct CameraView: View {
     private var zoomBar: some View {
         let lenses = cam.lenses.isEmpty ? [LensButton(display: 1, factor: 1)] : cam.lenses
         let active = activeLens ?? 0
-        return HStack(spacing: 4) {
-            ForEach(Array(lenses.enumerated()), id: \.offset) { i, b in
+        // 위가 망원, 아래가 광각 (위로 밀면 당겨진다)
+        return VStack(spacing: 4) {
+            ForEach(Array(lenses.enumerated()).reversed(), id: \.offset) { i, b in
                 let on = i == active
                 Button { if !cam.lenses.isEmpty { cam.selectLens(b) } } label: {
                     Text(on ? Lenses.label((cam.zoomDisplay * 10).rounded() / 10) + "×" : Lenses.label(b.display))
@@ -308,13 +309,13 @@ struct CameraView: View {
                 .accessibilityLabel("\(Lenses.label(b.display))배 렌즈")
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .background(Capsule().fill(Color.black.opacity(0.25)))
         .animation(.easeOut(duration: 0.15), value: active)
         .simultaneousGesture(DragGesture(minimumDistance: 6)
             .onChanged { g in
-                // 오른쪽으로 160pt 끌면 약 2.7배 (지수라 어느 배율에서나 같은 느낌)
-                cam.pinch(CGFloat(exp(Double(g.translation.width) / 160)), began: !zoomDragging)
+                // 위로 160pt 끌면 약 2.7배 (지수라 어느 배율에서나 같은 느낌)
+                cam.pinch(CGFloat(exp(Double(-g.translation.height) / 160)), began: !zoomDragging)
                 if !zoomDragging { zoomDragging = true; UISelectionFeedbackGenerator().selectionChanged() }
             }
             .onEnded { _ in zoomDragging = false })
@@ -602,11 +603,8 @@ struct CameraView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                thumbButton
-                lensButton.frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity)
+            // 렌즈는 오른쪽 줌 줄로 옮겼다 (왼쪽 렌즈 버튼은 엄지가 안 닿았다)
+            thumbButton.frame(maxWidth: .infinity, alignment: .leading)
             ShutterButton(video: cam.mode == .video, recording: cam.isRecording) {
                 if cam.mode == .video { cam.toggleRecording() } else { cam.capturePhoto() }
             }
@@ -634,36 +632,6 @@ struct CameraView: View {
             .turned(cam.uiAngle)
         }
         .accessibilityLabel("방금 찍은 사진 편집")
-    }
-
-    /// 지금 배율과 렌즈 점 (폰에 있는 렌즈만큼). 누르면 다음 렌즈로, 마지막이면 처음으로
-    private var lensButton: some View {
-        let current = cam.lenses.firstIndex { abs($0.display - cam.zoomDisplay) < 0.05 }
-        return Button {
-            if let next = cam.lenses.first(where: { $0.display > cam.zoomDisplay + 0.05 }) ?? cam.lenses.first { cam.selectLens(next) }
-        } label: {
-            HStack(spacing: 8) {
-                VStack(spacing: 0) {
-                    Text(Lenses.label((cam.zoomDisplay * 10).rounded() / 10) + "×")
-                        .font(.system(size: 20, weight: .semibold).monospacedDigit())
-                    Text("렌즈").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
-                }
-                if cam.lenses.count > 1 {
-                    VStack(spacing: 4) {
-                        ForEach(Array(cam.lenses.indices), id: \.self) { i in
-                            Circle().fill(i == current ? accent : Color.white.opacity(0.35))
-                                .frame(width: i == current ? 7 : 4, height: i == current ? 7 : 4)
-                        }
-                    }
-                    .frame(width: 8)
-                }
-            }
-            .foregroundStyle(.white)
-            .turned(cam.uiAngle)
-            .frame(height: 58)
-        }
-        .disabled(cam.lenses.isEmpty)
-        .accessibilityLabel("렌즈 바꾸기")
     }
 
     /// 앨범에서 열기 · 전면/후면 전환
