@@ -38,6 +38,7 @@ struct LockCameraRoot: View {
                 Task { try? await session.openApplication(for: NSUserActivity(activityType: CameraLockMode.openActivity)) }
             }))
             .environmentObject(app)
+            .modifier(PortraitLock())
             .preferredColorScheme(.dark)
             .tint(accent)
             .task {

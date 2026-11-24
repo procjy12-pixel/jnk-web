@@ -105,6 +105,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: 잠금화면에서 필터를 입힌 화면을 보면서 사진을 찍기 위해 카메라를 씁니다.
         NSPhotoLibraryAddUsageDescription: 잠금화면에서 찍은 사진을 사진 앱에 바로 저장합니다.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         EXAppExtensionAttributes:
           EXExtensionPointIdentifier: com.apple.securecapture
     settings:
