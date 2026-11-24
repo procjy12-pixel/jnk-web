@@ -289,6 +289,12 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(Pro.freeOnly(s).beauty.smooth, 1)
     }
 
+    /// 시험 기간엔 전부 무료 (출시 전에 Store.everythingFree 를 false 로)
+    @MainActor func testFreeForNow() {
+        XCTAssertEqual(Store.freeShots, 5)
+        if Store.everythingFree { XCTAssertTrue(Store.shared.isPro) }
+    }
+
     func testOrientationHysteresis() {
         XCTAssertTrue(CameraController.decisive(x: -1, y: 0))      // 가로로 확실히
         XCTAssertTrue(CameraController.decisive(x: 0, y: -1))      // 세로로 확실히

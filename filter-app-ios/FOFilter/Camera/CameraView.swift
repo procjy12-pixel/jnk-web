@@ -77,6 +77,8 @@ struct CameraView: View {
             #endif
         }
         .onChange(of: store.isPro) { on in if !on && lock == nil { cam.assist = Assist() } }
+        // 무료 촬영 남은 장수 알림은 카메라 알림으로 (결제 화면이 떠 있으면 거기서 보여 줌)
+        .onChange(of: store.message) { m in if let m, store.paywallReason == nil { cam.message = m; store.message = nil } }
         .onReceive(app.$grade) { g in cam.update(settings: app.settings, grade: g, watermark: app.watermark) }
         .onReceive(app.$watermark) { w in cam.update(settings: app.settings, grade: app.grade, watermark: w) }
         .onReceive(app.$settings) { s in cam.update(settings: s, grade: app.grade, watermark: app.watermark) }
@@ -245,7 +247,7 @@ struct CameraView: View {
             .overlay(alignment: .top) {
                 if lock == nil, !store.isPro, !proReasons.isEmpty {
                     Button { store.paywallReason = proReasons.joined(separator: " · ") } label: {
-                        Label("PRO 미리보기 · 찍으려면 PRO", systemImage: "lock.open.fill")
+                        Label(store.freeLeft > 0 ? "PRO 무료 \(store.freeLeft)장 남음" : "PRO 미리보기 · 찍으려면 PRO", systemImage: "lock.open.fill")
                             .font(.caption.weight(.bold)).foregroundStyle(.black)
                             .padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(accent))
                             .turned(cam.uiAngle)
