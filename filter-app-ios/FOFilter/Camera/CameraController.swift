@@ -427,13 +427,13 @@ final class CameraController: NSObject, ObservableObject {
 
     /// 미리보기 뷰 위 한 점 → 초점·노출. 사진 밖이면 false.
     func focus(viewPoint p: CGPoint) -> Bool {
-        lock.lock(); let v = preview; let s = settings; let fs = frameSize; lock.unlock()
+        lock.lock(); let v = preview; let s = settings; let fs = frameSize; let o = orientation; lock.unlock()
         guard let rect = v?.imageRect, rect.width > 0, rect.height > 0, fs.width > 0 else { return false }
         let u = (p.x - rect.minX) / rect.width, w = (p.y - rect.minY) / rect.height
         guard (0...1).contains(u), (0...1).contains(w) else { return false }
-        // 프레임으로 잘린 부분 → 카메라 프레임 전체 기준
-        let b = cropBox(w: Int(fs.width), h: Int(fs.height), frame: s.frame, flip: s.frameFlip, cx: s.cropX, cy: s.cropY)
-        focus(at: CGPoint(x: (CGFloat(b.x) + u * CGFloat(b.w)) / fs.width, y: (CGFloat(b.y) + w * CGFloat(b.h)) / fs.height))
+        // 화면에 보이는 부분 (세로 카메라 프레임 안, 왼쪽 위 기준 0...1) → 그 안의 한 점
+        let r = Self.visibleRect(frame: fs, settings: s, orientation: o)
+        focus(at: CGPoint(x: r.minX + u * r.width, y: r.minY + w * r.height))
         return true
     }
 
@@ -618,7 +618,7 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     /// 세로로 들어오는 프레임을 폰 방향에 맞게 돌림
-    private static func upright(_ img: CIImage, _ o: UIDeviceOrientation) -> CIImage {
+    static func upright(_ img: CIImage, _ o: UIDeviceOrientation) -> CIImage {
         let angle: CGFloat
         switch o {
         case .landscapeLeft: angle = .pi / 2
@@ -628,6 +628,46 @@ final class CameraController: NSObject, ObservableObject {
         }
         let r = img.transformed(by: CGAffineTransform(rotationAngle: angle))
         return r.transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY))
+    }
+
+    /// 미리보기에 보이는 부분 = 세로 카메라 프레임의 어느 네모인가 (왼쪽 위 기준 0...1).
+    /// 가로로 들면 프레임 비율 자르기를 가로로 세운 사진에서 하므로 그 네모를 세로 프레임으로 되돌려 잰다
+    static func visibleRect(frame fs: CGSize, settings s: Settings, orientation o: UIDeviceOrientation) -> CGRect {
+        let full = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: fs))
+        let up = upright(full, o)
+        let e = up.extent.integral
+        let b = cropBox(w: Int(e.width), h: Int(e.height), frame: s.frame, flip: s.frameFlip, cx: s.cropX, cy: s.cropY)
+        // 세운 사진 위 네모 (Core Image 좌표) → 세로 프레임 위로 되돌림
+        let cut = CGRect(x: e.minX + CGFloat(b.x), y: e.minY + e.height - CGFloat(b.y + b.h), width: CGFloat(b.w), height: CGFloat(b.h))
+        // 세운 사진은 원점에 있으므로 되돌리는 회전(+원점 맞춤)만 걸면 세로 프레임 좌표
+        let back = cut.applying(unturnTransform(e, o))
+        // 왼쪽 위 기준으로
+        return CGRect(x: back.minX / fs.width, y: (fs.height - back.maxY) / fs.height,
+                      width: back.width / fs.width, height: back.height / fs.height)
+    }
+
+    /// unturn 이 거는 회전 (원점 맞추기 전)
+    private static func unturnTransform(_ e: CGRect, _ o: UIDeviceOrientation) -> CGAffineTransform {
+        let angle: CGFloat
+        switch o {
+        case .landscapeLeft: angle = -.pi / 2
+        case .landscapeRight: angle = .pi / 2
+        case .portraitUpsideDown: angle = .pi
+        default: return .identity
+        }
+        let t = CGAffineTransform(rotationAngle: angle)
+        let r = e.applying(t)
+        return t.concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY))
+    }
+
+    /// upright 의 반대 (가로로 세워 만든 미리보기를 세로 화면에 다시 눕힘)
+    static func unturn(_ img: CIImage, _ o: UIDeviceOrientation) -> CIImage {
+        switch o {
+        case .landscapeLeft: return upright(img, .landscapeRight)
+        case .landscapeRight: return upright(img, .landscapeLeft)
+        case .portraitUpsideDown: return upright(img, .portraitUpsideDown)
+        default: return img
+        }
     }
 
     // MARK: 사진
@@ -801,7 +841,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
     }
 
     private func showPreview(_ base: CIImage, time: CMTime) {
-        let (s, g, wm, _) = snapshot()
+        let (s, g, wm, o) = snapshot()
         let r = Renderer.shared
         lock.lock(); frameSize = base.extent.size; lock.unlock()
 
@@ -813,8 +853,10 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         }
 
         lock.lock(); let view = preview; lock.unlock()
-        // 미리보기: 보이는 그대로 찍히게 프레임·색·워터마크까지
-        var shown = r.process(base, settings: s, grade: g, watermark: wm, seed: frameIndex)
+        // 미리보기: 보이는 그대로 찍히게 프레임·색·워터마크까지.
+        // 가로로 들면 찍히는 사진처럼 가로로 세워 프레임·날짜·워터마크를 얹은 뒤 화면 방향으로 되돌린다
+        // (안 그러면 비율 자르기 · 날짜 위치가 실제 사진과 달라진다)
+        var shown = Self.unturn(r.process(Self.upright(base, o), settings: s, grade: g, watermark: wm, seed: frameIndex), o)
         // 보조 표시는 색 맞추기 네모보다 먼저 (네모 테두리를 피킹이 잡지 않게)
         lock.lock(); let a = assistNow; lock.unlock()
         if a.histogram, frameIndex % 6 == 0 {

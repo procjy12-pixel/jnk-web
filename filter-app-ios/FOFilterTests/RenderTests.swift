@@ -250,6 +250,30 @@ final class RenderTests: XCTestCase {
         XCTAssertTrue(stride(from: 0, to: pe.count, by: 4).contains { Int(pe[$0]) - Int(pe[$0 + 1]) > 100 })
     }
 
+    /// 가로로 들면 미리보기도 가로로 세워 만든다: 되돌리면 원래 크기, 보이는 네모는 프레임 안
+    func testLandscapePreviewRoundTrip() {
+        let fs = CGSize(width: 300, height: 400)
+        let img = CIImage(color: .red).cropped(to: CGRect(origin: .zero, size: fs))
+        for o in [UIDeviceOrientation.portrait, .landscapeLeft, .landscapeRight] {
+            let up = CameraController.upright(img, o)
+            XCTAssertEqual(CameraController.unturn(up, o).extent, img.extent, "\(o.rawValue)")
+            var s = Settings(); s.frame = .scope; s.cropX = 0; s.cropY = 0
+            let r = CameraController.visibleRect(frame: fs, settings: s, orientation: o)
+            XCTAssertGreaterThanOrEqual(r.minX, -0.001); XCTAssertGreaterThanOrEqual(r.minY, -0.001)
+            XCTAssertLessThanOrEqual(r.maxX, 1.001); XCTAssertLessThanOrEqual(r.maxY, 1.001)
+            // 스코프는 긴 변 기준 2.39:1 → 세로 프레임에선 세로로 긴 띠
+            XCTAssertEqual((r.height * fs.height) / (r.width * fs.width), 2.39, accuracy: 0.02)
+        }
+        // 세로일 땐 예전 계산(cropBox)과 같다
+        var s = Settings(); s.frame = .square; s.cropY = 0
+        let r = CameraController.visibleRect(frame: fs, settings: s, orientation: .portrait)
+        XCTAssertEqual(r.minY, 0, accuracy: 0.001); XCTAssertEqual(r.height, 0.75, accuracy: 0.001)
+        // 가로로 들고 cropX=0(세운 사진의 왼쪽)은 세로 프레임에선 위나 아래 끝
+        var t = Settings(); t.frame = .square; t.cropX = 0
+        let l = CameraController.visibleRect(frame: fs, settings: t, orientation: .landscapeLeft)
+        XCTAssertTrue(abs(l.minY) < 0.001 || abs(l.maxY - 1) < 0.001, "\(l)")
+    }
+
     func testOrientationHysteresis() {
         XCTAssertTrue(CameraController.decisive(x: -1, y: 0))      // 가로로 확실히
         XCTAssertTrue(CameraController.decisive(x: 0, y: -1))      // 세로로 확실히
