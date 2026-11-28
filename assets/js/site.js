@@ -52,6 +52,9 @@
      토큰은 이 파일에 그대로 들어가므로 진짜 비밀이 아닙니다 — 스캐너를 거르는 용도입니다. */
   const LEDGER = 'https://jnk-inquiry.chlwodud2770.workers.dev/submit';
   const LEDGER_TOKEN = 'jnk-quote-2026';
+  /* 2026-11-28 보안 보강: 페이지를 연 뒤 몇 ms 만에 보냈는지(elapsed)와 숨은 칸(hp)을 같이 보냅니다.
+     워커는 3초 안에 보낸 것 · 숨은 칸이 채워진 것을 봇으로 보고 조용히 버립니다. */
+  const 열린시각 = Date.now();
 
   const html   = document.documentElement;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -491,10 +494,13 @@
      기록이 안 됐다고 손님에게 "실패했다" 고 할 일은 아니니까요. */
   const 밀린칸 = 'jnk_ledger_queue';
 
-  function 봉투(payload, mailed) {
+  /* 'mailed' 는 더 보내지 않습니다 — 워커가 폼이 정한 값을 믿지 않습니다 (2026-11-28) */
+  function 봉투(payload) {
+    const hp = document.getElementById('fHp');
     return Object.assign({}, payload, {
       token: LEDGER_TOKEN,
-      mailed: !!mailed,
+      elapsed: Date.now() - 열린시각,
+      hp: hp ? hp.value : '',
       ref: document.referrer || '(직접)',
       page: location.pathname
     });
@@ -515,7 +521,11 @@
         keepalive: true
       });
       const j = await res.json().catch(() => null);
-      return !!j && j.ok === true;
+      if (j && j.ok === true) return true;
+      // 형식이 틀려 거절된 것(400 · 403 · 413)은 다시 보내도 똑같이 거절됩니다. 쟁이지 않고 버립니다.
+      // 429(한 시간 5건 초과)와 서버 오류(5xx)는 나중에 다시 보냅니다.
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) return 'drop';
+      return false;
     } catch {
       return false;
     } finally {
@@ -540,17 +550,17 @@
     const 남은 = [];
     for (const 봉 of q) {
       const 됨 = await 밀기(봉, 6000);
-      if (!됨) 남은.push(봉);
+      if (됨 === false) 남은.push(봉);
     }
     try { localStorage.setItem(밀린칸, JSON.stringify(남은)); } catch (e) {}
   }
 
-  async function logLedger(payload, mailed) {
+  async function logLedger(payload) {
     if (!LEDGER) return false;
-    const 봉 = 봉투(payload, mailed);
+    const 봉 = 봉투(payload);
     const 됨 = await 밀기(봉);
-    if (!됨) 쟁이기(봉);        // 지금 못 넣었으면 버리지 않고 쟁여 둡니다
-    return 됨;
+    if (됨 === false) 쟁이기(봉);        // 지금 못 넣었으면 버리지 않고 쟁여 둡니다
+    return 됨 === true;
   }
 
 
@@ -586,6 +596,23 @@
       (!val('#fName') ? $('#fName') : $('#fTel')).focus();
       return;
     }
+    // 워커와 같은 기준으로 미리 봅니다. 여기서 안 걸러지면 워커가 거절해 "전송 실패" 로 빠집니다 (2026-11-28)
+    const 전화숫자 = val('#fTel').replace(/\D/g, '');
+    if (!/^[\d\s+\-().]{8,20}$/.test(val('#fTel')) || !(/^0\d{8,10}$/.test(전화숫자) || /^82\d{8,11}$/.test(전화숫자))) {
+      errEl.textContent = '연락처를 숫자로 적어주세요. 예) 010-1234-5678';
+      shake($('#fTel').closest('.two')); $('#fTel').focus();
+      return;
+    }
+    if (val('#fMail') && !/^[^\s@<>"']{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(val('#fMail'))) {
+      errEl.textContent = '이메일 주소를 다시 확인해 주세요. 비워 두셔도 됩니다.';
+      shake($('#fMail').closest('.two')); $('#fMail').focus();
+      return;
+    }
+    if (수량() > 9999999) {
+      errEl.textContent = '수량을 다시 확인해 주세요.';
+      shake($('#pickQty'));
+      return;
+    }
 
     const body = compose();
     doneBox.textContent = body;
@@ -600,7 +627,7 @@
 
     // 기록은 메일 결과와 함께 남깁니다. 메일이 실패해도 원장에 남았으면
     // 문의는 우리 손에 있습니다. 둘 다 실패했을 때만 손님에게 되돌아갑니다.
-    const logged = await logLedger(payload, ok);
+    const logged = await logLedger(payload);
 
     btn.disabled = false;
     btn.textContent = label;
