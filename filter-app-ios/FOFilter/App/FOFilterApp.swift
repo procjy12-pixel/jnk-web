@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct FOFilterApp: App {
+    @UIApplicationDelegateAdaptor(OrientationDelegate.self) private var orientationDelegate
     @StateObject private var app = AppModel()
     @Environment(\.scenePhase) private var phase
 
@@ -54,5 +55,13 @@ enum LockCaptureImporter {
             if allSaved { try? await LockedCameraCaptureManager.shared.invalidateSessionContent(at: dir) }
         }
         return count
+    }
+}
+
+/// 보통 폰은 세로 고정, 아이폰 듀오를 펼친 큰 화면은 손에 쥔 방향대로 (거꾸로만 빼고)
+final class OrientationDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        let size = (window?.windowScene?.screen ?? UIScreen.main).bounds.size
+        return ScreenShape.rotates(size) ? .allButUpsideDown : .portrait
     }
 }

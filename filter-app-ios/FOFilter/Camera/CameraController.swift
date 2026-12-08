@@ -427,10 +427,13 @@ final class CameraController: NSObject, ObservableObject {
 
     /// 미리보기 뷰 위 한 점 → 초점·노출. 사진 밖이면 false.
     func focus(viewPoint p: CGPoint) -> Bool {
-        lock.lock(); let v = preview; let s = settings; let fs = frameSize; let o = orientation; lock.unlock()
+        lock.lock(); let v = preview; let s = settings; let fs = frameSize; let o = orientation; let face = interfaceTurn; lock.unlock()
         guard let rect = v?.imageRect, rect.width > 0, rect.height > 0, fs.width > 0 else { return false }
-        let u = (p.x - rect.minX) / rect.width, w = (p.y - rect.minY) / rect.height
-        guard (0...1).contains(u), (0...1).contains(w) else { return false }
+        let u0 = (p.x - rect.minX) / rect.width, w0 = (p.y - rect.minY) / rect.height
+        guard (0...1).contains(u0), (0...1).contains(w0) else { return false }
+        // 화면이 돌아가 있으면(듀오 큰 화면) 세로 화면 기준 점으로 되돌림
+        let pt = Self.unrotatePoint(CGPoint(x: u0, y: w0), quarters: Self.quarter(face))
+        let u = pt.x, w = pt.y
         // 화면에 보이는 부분 (세로 카메라 프레임 안, 왼쪽 위 기준 0...1) → 그 안의 한 점
         let r = Self.visibleRect(frame: fs, settings: s, orientation: o)
         focus(at: CGPoint(x: r.minX + u * r.width, y: r.minY + w * r.height))
@@ -584,10 +587,8 @@ final class CameraController: NSObject, ObservableObject {
     private func startMotion() {
         guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
         motion.deviceMotionUpdateInterval = 0.2
-        // 메인 큐: 화면 크기(UIScreen)를 같이 읽는다. 0.2초마다라 가볍다
-        motion.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
-            guard let self, let raw = m?.gravity, abs(raw.z) < 0.85 else { return }   // 평평하게 두면 그대로
-            let g = Self.screenGravity(x: raw.x, y: raw.y, screen: UIScreen.main.bounds.size)
+        motion.startDeviceMotionUpdates(to: OperationQueue()) { [weak self] m, _ in
+            guard let self, let g = m?.gravity, abs(g.z) < 0.85 else { return }   // 평평하게 두면 그대로
             let o: UIDeviceOrientation = abs(g.y) >= abs(g.x)
                 ? (g.y < 0 ? .portrait : .portraitUpsideDown)
                 : (g.x < 0 ? .landscapeLeft : .landscapeRight)
@@ -598,15 +599,6 @@ final class CameraController: NSObject, ObservableObject {
         }
     }
 
-    /// 몸체 기준 중력 → 지금 켜진 화면 기준 중력.
-    /// 아이폰 듀오를 펼친 큰 화면(가로:세로가 0.6 넘게 네모에 가까움)은 몸체와 90도 돌아 앉아 있다.
-    /// 2026-12-09 실측: 큰 화면을 세로로 세웠을 때 몸체 중력 x=+0.96 y=0 (시스템 방향도 「가로 오른쪽」)
-    static func screenGravity(x: Double, y: Double, screen: CGSize) -> (x: Double, y: Double) {
-        let short = min(screen.width, screen.height), long = max(screen.width, screen.height)
-        guard long > 0, short / long > 0.6 else { return (x, y) }
-        return (y, -x)
-    }
-
     /// 중력이 한 축 쪽으로 확실히 기울었나 (대각선 근처면 false)
     static func decisive(x: Double, y: Double) -> Bool {
         let n = (x * x + y * y).squareRoot()
@@ -614,9 +606,57 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     private func setOrientation(_ o: UIDeviceOrientation) {
-        lock.lock(); orientation = o; lock.unlock()
-        let a: Double = o == .landscapeLeft ? 90 : (o == .landscapeRight ? -90 : (o == .portraitUpsideDown ? 180 : 0))
+        lock.lock(); orientation = o; let i = interfaceTurn; lock.unlock()
+        updateUIAngle(Self.relative(o, to: i))
+    }
+
+    /// 아이콘을 돌릴 각도 = 화면 기준으로 폰이 돌아간 만큼
+    private func updateUIAngle(_ r: UIDeviceOrientation) {
+        let a: Double = r == .landscapeLeft ? 90 : (r == .landscapeRight ? -90 : (r == .portraitUpsideDown ? 180 : 0))
         DispatchQueue.main.async { if self.uiAngle != a { self.uiAngle = a } }
+    }
+
+    // MARK: 화면이 돌아가는 기기 (아이폰 듀오를 펼친 큰 화면)
+    // 보통 폰은 세로 고정이라 화면 방향 = 세로. 듀오 큰 화면은 손에 쥔 대로 화면이 가로로 돈다 (2026-12-09).
+    // 사진 방향은 여전히 폰 방향(orientation)으로, 아이콘 · 미리보기는 「화면 기준」 방향으로 맞춘다.
+
+    /// 지금 화면(인터페이스)을 기기 방향 값으로 (화면 가로-오른쪽 = 기기 가로-왼쪽)
+    private var interfaceTurn: UIDeviceOrientation = .portrait
+
+    func setInterface(_ io: UIInterfaceOrientation) {
+        let d = Self.deviceEquivalent(io)
+        lock.lock(); let changed = interfaceTurn != d; interfaceTurn = d; let o = orientation; lock.unlock()
+        if changed { updateUIAngle(Self.relative(o, to: d)) }
+    }
+
+    static func deviceEquivalent(_ io: UIInterfaceOrientation) -> UIDeviceOrientation {
+        switch io {
+        case .landscapeLeft: .landscapeRight
+        case .landscapeRight: .landscapeLeft
+        case .portraitUpsideDown: .portraitUpsideDown
+        default: .portrait
+        }
+    }
+
+    /// 세로 0 · 가로왼쪽 1 · 거꾸로 2 · 가로오른쪽 3 (upright 가 돌리는 각도 ÷ 90)
+    static func quarter(_ o: UIDeviceOrientation) -> Int {
+        switch o { case .landscapeLeft: 1; case .portraitUpsideDown: 2; case .landscapeRight: 3; default: 0 }
+    }
+
+    static func fromQuarter(_ q: Int) -> UIDeviceOrientation {
+        [.portrait, .landscapeLeft, .portraitUpsideDown, .landscapeRight][((q % 4) + 4) % 4]
+    }
+
+    /// 화면 기준으로 본 폰 방향
+    static func relative(_ o: UIDeviceOrientation, to screen: UIDeviceOrientation) -> UIDeviceOrientation {
+        fromQuarter(quarter(o) - quarter(screen))
+    }
+
+    /// 화면 위 한 점(0...1, 왼쪽 위 기준) → 세로 화면이었다면의 점. 화면이 k번(90도씩) 돌아간 만큼 되돌림
+    static func unrotatePoint(_ p: CGPoint, quarters k: Int) -> CGPoint {
+        var q = p
+        for _ in 0..<(((k % 4) + 4) % 4) { q = CGPoint(x: 1 - q.y, y: q.x) }
+        return q
     }
 
     private static func videoOrientation(_ o: UIDeviceOrientation) -> AVCaptureVideoOrientation {
@@ -867,7 +907,9 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         // 미리보기: 보이는 그대로 찍히게 프레임·색·워터마크까지.
         // 가로로 들면 찍히는 사진처럼 가로로 세워 프레임·날짜·워터마크를 얹은 뒤 화면 방향으로 되돌린다
         // (안 그러면 비율 자르기 · 날짜 위치가 실제 사진과 달라진다)
-        var shown = Self.unturn(r.process(Self.upright(base, o), settings: s, grade: g, watermark: wm, seed: frameIndex), o)
+        lock.lock(); let face = interfaceTurn; lock.unlock()
+        var shown = Self.unturn(r.process(Self.upright(base, o), settings: s, grade: g, watermark: wm, seed: frameIndex),
+                                Self.relative(o, to: face))
         // 보조 표시는 색 맞추기 네모보다 먼저 (네모 테두리를 피킹이 잡지 않게)
         lock.lock(); let a = assistNow; lock.unlock()
         if a.histogram, frameIndex % 6 == 0 {

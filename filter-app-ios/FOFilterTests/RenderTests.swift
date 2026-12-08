@@ -387,12 +387,17 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(old.res, .uhd); XCTAssertEqual(old.fps, 24); XCTAssertTrue(old.stabilize)
     }
 
-    /// 아이폰 듀오 큰 화면: 세로로 세웠을 때 몸체 중력 (0.96, 0) → 화면 기준 세로 (0, -0.96). 보통 폰 화면은 그대로
-    func testDuoInnerScreenGravity() {
-        let inner = CameraController.screenGravity(x: 0.96, y: 0, screen: CGSize(width: 466, height: 678))
-        XCTAssertEqual(inner.x, 0, accuracy: 0.001); XCTAssertEqual(inner.y, -0.96, accuracy: 0.001)
-        let phone = CameraController.screenGravity(x: 0.2, y: -0.9, screen: CGSize(width: 440, height: 956))
-        XCTAssertEqual(phone.x, 0.2, accuracy: 0.001); XCTAssertEqual(phone.y, -0.9, accuracy: 0.001)
+    /// 아이폰 듀오 큰 화면: 화면이 폰과 같이 가로로 돌면 아이콘 · 미리보기는 「세로」로 본다
+    func testDuoInterfaceRelative() {
+        let face = CameraController.deviceEquivalent(.landscapeLeft)   // 화면 가로-왼쪽 = 기기 가로-오른쪽
+        XCTAssertEqual(face, .landscapeRight)
+        XCTAssertEqual(CameraController.relative(.landscapeRight, to: face), .portrait)
+        XCTAssertEqual(CameraController.relative(.portrait, to: face), .landscapeLeft)
+        XCTAssertEqual(CameraController.relative(.landscapeLeft, to: .portrait), .landscapeLeft)
+        // 점 되돌리기: 네 번 돌리면 제자리, 한 번 돌린 왼쪽 위(0,0)는 세로 화면의 오른쪽 위(1,0)
+        let p = CGPoint(x: 0.2, y: 0.7)
+        XCTAssertEqual(CameraController.unrotatePoint(p, quarters: 4), p)
+        XCTAssertEqual(CameraController.unrotatePoint(.zero, quarters: 1), CGPoint(x: 1, y: 0))
     }
 }
 #endif
