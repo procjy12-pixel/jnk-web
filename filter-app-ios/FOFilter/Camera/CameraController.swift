@@ -616,17 +616,24 @@ final class CameraController: NSObject, ObservableObject {
         DispatchQueue.main.async { if self.uiAngle != a { self.uiAngle = a } }
     }
 
-    // MARK: 화면이 돌아가는 기기 (아이폰 듀오를 펼친 큰 화면)
-    // 보통 폰은 세로 고정이라 화면 방향 = 세로. 듀오 큰 화면은 손에 쥔 대로 화면이 가로로 돈다 (2026-12-09).
-    // 사진 방향은 여전히 폰 방향(orientation)으로, 아이콘 · 미리보기는 「화면 기준」 방향으로 맞춘다.
+    // MARK: 화면이 몸통과 어긋난 기기 (아이폰 듀오)
+    // 카메라 영상(세로 고정)과 중력은 「몸통」 기준이다. 보통 폰은 화면 = 몸통이라 화면 방향이 늘 세로(0)지만,
+    // 듀오는 접은 화면 · 펼친 화면이 몸통과 90도 어긋나 있다(2026-12-09). 사진 방향은 몸통 기준 중력(orientation) 그대로,
+    // 미리보기 · 아이콘 · 초점 점은 「화면이 몸통 기준으로 돌아간 만큼(interfaceTurn)」을 빼서 맞춘다.
 
-    /// 지금 화면(인터페이스)을 기기 방향 값으로 (화면 가로-오른쪽 = 기기 가로-왼쪽)
+    /// 지금 화면이 몸통 기준으로 어느 쪽인가 (InterfaceProbe 가 RotationCoordinator 로 잰다)
     private var interfaceTurn: UIDeviceOrientation = .portrait
 
-    func setInterface(_ io: UIInterfaceOrientation) {
-        let d = Self.deviceEquivalent(io)
+    func setInterface(quarter q: Int) {
+        let d = Self.fromQuarter(q)
         lock.lock(); let changed = interfaceTurn != d; interfaceTurn = d; let o = orientation; lock.unlock()
         if changed { updateUIAngle(Self.relative(o, to: d)) }
+    }
+
+    /// 미리보기 각도(세로로 받은 영상 기준 90 = 화면도 몸통 세로) → 화면이 몸통 기준으로 돈 횟수
+    static func faceQuarter(previewAngle a: CGFloat) -> Int {
+        let q = Int(((90 - a) / 90).rounded())
+        return ((q % 4) + 4) % 4
     }
 
     static func deviceEquivalent(_ io: UIInterfaceOrientation) -> UIDeviceOrientation {

@@ -46,7 +46,7 @@ struct CameraView: View {
         }
         .animation(.easeOut(duration: 0.25), value: editor?.id)
         // 듀오 큰 화면처럼 화면이 돌면 아이콘 · 미리보기를 화면 기준으로 (잠금화면은 PortraitLock 이 따로 맞춤)
-        .background { if lock == nil { InterfaceProbe { cam.setInterface($0) } } }
+        .background { if lock == nil { InterfaceProbe { cam.setInterface(quarter: $0) } } }
         .sheet(isPresented: Binding(get: { store.paywallReason != nil }, set: { if !$0 { store.paywallReason = nil } })) {
             PaywallView(reason: store.paywallReason ?? "").preferredColorScheme(.dark)
         }
