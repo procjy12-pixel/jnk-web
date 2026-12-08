@@ -50,3 +50,12 @@ enum ScreenShape {
         min(s.width, s.height) > 600
     }
 }
+
+/// 잠금화면 카메라에서 PortraitLock 이 화면을 되돌려 돌린 횟수(90도씩). 카메라는 잰 화면 각도에서 이만큼 뺀다
+private struct LockTurnKey: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues {
+    var lockTurn: Int {
+        get { self[LockTurnKey.self] }
+        set { self[LockTurnKey.self] = newValue }
+    }
+}

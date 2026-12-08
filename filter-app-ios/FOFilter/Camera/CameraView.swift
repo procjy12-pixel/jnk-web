@@ -12,6 +12,9 @@ struct CameraView: View {
     @ObservedObject private var store = Store.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
+    @Environment(\.lockTurn) private var lockTurn
+    /// 화면이 몸통 기준으로 돈 횟수 (InterfaceProbe 가 잰 그대로)
+    @State private var rawFace = 0
     /// 잠금화면 카메라로 열렸으면 (앨범·편집·영상 없이 촬영만)
     let lock: CameraLockMode?
 
@@ -45,8 +48,11 @@ struct CameraView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: editor?.id)
-        // 듀오 큰 화면처럼 화면이 돌면 아이콘 · 미리보기를 화면 기준으로 (잠금화면은 PortraitLock 이 따로 맞춤)
-        .background { if lock == nil { InterfaceProbe { cam.setInterface(quarter: $0) } } }
+        // 듀오처럼 화면이 몸통과 어긋나거나 화면이 돌면 아이콘 · 미리보기를 화면 기준으로
+        // (잠금화면은 PortraitLock 이 되돌려 돌린 만큼 뺀다)
+        .background { InterfaceProbe { rawFace = $0 } }
+        .onChange(of: rawFace) { f in cam.setInterface(quarter: f - lockTurn) }
+        .onChange(of: lockTurn) { t in cam.setInterface(quarter: rawFace - t) }
         .sheet(isPresented: Binding(get: { store.paywallReason != nil }, set: { if !$0 { store.paywallReason = nil } })) {
             PaywallView(reason: store.paywallReason ?? "").preferredColorScheme(.dark)
         }
