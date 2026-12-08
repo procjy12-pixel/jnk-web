@@ -584,8 +584,10 @@ final class CameraController: NSObject, ObservableObject {
     private func startMotion() {
         guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
         motion.deviceMotionUpdateInterval = 0.2
-        motion.startDeviceMotionUpdates(to: OperationQueue()) { [weak self] m, _ in
-            guard let self, let g = m?.gravity, abs(g.z) < 0.85 else { return }   // 평평하게 두면 그대로
+        // 메인 큐: 화면 크기(UIScreen)를 같이 읽는다. 0.2초마다라 가볍다
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+            guard let self, let raw = m?.gravity, abs(raw.z) < 0.85 else { return }   // 평평하게 두면 그대로
+            let g = Self.screenGravity(x: raw.x, y: raw.y, screen: UIScreen.main.bounds.size)
             let o: UIDeviceOrientation = abs(g.y) >= abs(g.x)
                 ? (g.y < 0 ? .portrait : .portraitUpsideDown)
                 : (g.x < 0 ? .landscapeLeft : .landscapeRight)
@@ -594,6 +596,15 @@ final class CameraController: NSObject, ObservableObject {
             guard o == was || Self.decisive(x: g.x, y: g.y) else { return }
             self.setOrientation(o)
         }
+    }
+
+    /// 몸체 기준 중력 → 지금 켜진 화면 기준 중력.
+    /// 아이폰 듀오를 펼친 큰 화면(가로:세로가 0.6 넘게 네모에 가까움)은 몸체와 90도 돌아 앉아 있다.
+    /// 2026-12-09 실측: 큰 화면을 세로로 세웠을 때 몸체 중력 x=+0.96 y=0 (시스템 방향도 「가로 오른쪽」)
+    static func screenGravity(x: Double, y: Double, screen: CGSize) -> (x: Double, y: Double) {
+        let short = min(screen.width, screen.height), long = max(screen.width, screen.height)
+        guard long > 0, short / long > 0.6 else { return (x, y) }
+        return (y, -x)
     }
 
     /// 중력이 한 축 쪽으로 확실히 기울었나 (대각선 근처면 false)

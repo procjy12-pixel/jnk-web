@@ -386,5 +386,13 @@ final class RenderTests: XCTestCase {
         let old = try JSONDecoder().decode(VideoSpec.self, from: Data(#"{"res":"4K","fps":24,"codec":"HEVC","quality":"LOW","stabilize":true}"#.utf8))
         XCTAssertEqual(old.res, .uhd); XCTAssertEqual(old.fps, 24); XCTAssertTrue(old.stabilize)
     }
+
+    /// 아이폰 듀오 큰 화면: 세로로 세웠을 때 몸체 중력 (0.96, 0) → 화면 기준 세로 (0, -0.96). 보통 폰 화면은 그대로
+    func testDuoInnerScreenGravity() {
+        let inner = CameraController.screenGravity(x: 0.96, y: 0, screen: CGSize(width: 466, height: 678))
+        XCTAssertEqual(inner.x, 0, accuracy: 0.001); XCTAssertEqual(inner.y, -0.96, accuracy: 0.001)
+        let phone = CameraController.screenGravity(x: 0.2, y: -0.9, screen: CGSize(width: 440, height: 956))
+        XCTAssertEqual(phone.x, 0.2, accuracy: 0.001); XCTAssertEqual(phone.y, -0.9, accuracy: 0.001)
+    }
 }
 #endif
