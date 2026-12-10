@@ -10,7 +10,7 @@ final class Store: ObservableObject {
     static let ids = [yearly, monthly]
     private static let cacheKey = "pro.active"
     /// 대표님 시험 기간: 전부 무료로 열어 둠 (출시 전에 false 로)
-    static let everythingFree = true
+    static let everythingFree = false
     /// 구독 없이 PRO 기능으로 찍을 수 있는 장수
     static let freeShots = 5
     private static let usedKey = "pro.freeShotsUsed"
